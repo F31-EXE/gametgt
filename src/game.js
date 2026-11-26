@@ -1,190 +1,13 @@
 'use strict';
 // =====================================================================
-//  TGT: Страйкбол — прототип тактического шутера с видом сверху
+//  TGT: Страйкбол — игровой движок, ИИ, отрисовка, меню
+//  Зависит от src/config.js и src/world.js (подключаются раньше)
 // =====================================================================
 
-// ---------------------------------------------------------------------
-//  Бойцы команды TGT. Позывные можно заменить на реальные.
-// ---------------------------------------------------------------------
-const CLASSES = {
-  assault: {
-    callsign: 'Рысь', role: 'Штурмовик', weapon: 'M4 (AEG), авто',
-    speed: 175, rof: 0.095, spread: 0.06, bbSpeed: 560, range: 520, mag: 30, reload: 1.7,
-    ability: 'Рывок', abilityDesc: 'Резкий бросок вперёд + ускоренный огонь на 3 с.', cd: 7,
-    passive: 'Быстрая перезарядка, лучшая мобильность.', color: '#6f7d4f',
-  },
-  sniper: {
-    callsign: 'Сова', role: 'Снайпер', weapon: 'VSR-10, болтовка',
-    speed: 150, rof: 0.85, spread: 0.008, bbSpeed: 900, range: 950, mag: 10, reload: 2.4,
-    ability: 'Разведка', abilityDesc: 'Подсвечивает всех противников для команды на 6 с.', cd: 16,
-    passive: 'Гилли: неподвижный в кустах почти невидим.', color: '#5d6b3a',
-  },
-  mg: {
-    callsign: 'Гром', role: 'Пулемётчик', weapon: 'M249, бункер 150',
-    speed: 135, rof: 0.07, spread: 0.11, bbSpeed: 520, range: 580, mag: 150, reload: 3.8,
-    ability: 'Шквал', abilityDesc: '4 с двойного темпа; шары рядом с врагом подавляют его.', cd: 14,
-    passive: 'Огромный бункер, подавление огнём.', color: '#7a6f4c',
-  },
-  medic: {
-    callsign: 'Док', role: 'Медик', weapon: 'MP5, авто',
-    speed: 165, rof: 0.11, spread: 0.08, bbSpeed: 500, range: 460, mag: 40, reload: 1.5,
-    ability: 'Дым', abilityDesc: 'Дымовая граната: блокирует обзор на 8 с.', cd: 12,
-    passive: 'Возвращает «хитованных» союзников в игру (подойти вплотную).', color: '#556b55',
-  },
-};
-const CLASS_ORDER = ['assault', 'sniper', 'mg', 'medic'];
-
-// ---------------------------------------------------------------------
-//  Константы
-// ---------------------------------------------------------------------
-const WORLD = { w: 2400, h: 1500 };
-const UNIT_R = 14;
-const CELL = 30;
-const DOWN_TIME = 10;      // сколько ждём медика после хита
-const RESPAWN_TIME = 3;    // сколько «сидим» в мертвятнике
 const REVIVE_TIME = 1.5;
-const FLAG_R = 75;
-const WIN_SCORE = 300;
-const MATCH_TIME = 6 * 60;
-const TEAM_COLORS = ['#ff8a1f', '#3fa0ff'];
-const TEAM_NAMES = ['TGT', 'Противник'];
-const SPAWNS = [{ x: 140, y: 750 }, { x: WORLD.w - 140, y: 750 }];
-
-// ---------------------------------------------------------------------
-//  Карта: левая половина, правая — зеркало (честный баланс)
-// ---------------------------------------------------------------------
-const OBST = [];
-const BUSHES = [];
-function addRect(x, y, w, h, type) {
-  OBST.push({ x, y, w, h, type });
-  OBST.push({ x: WORLD.w - x - w, y, w, h, type });
-}
-function addBush(x, y, r) {
-  BUSHES.push({ x, y, r });
-  BUSHES.push({ x: WORLD.w - x, y, r });
-}
-(function buildMap() {
-  // база
-  addRect(260, 560, 30, 120, 'wall'); addRect(260, 820, 30, 120, 'wall');
-  addRect(80, 520, 140, 24, 'wall'); addRect(80, 956, 140, 24, 'wall');
-  // подходы
-  addRect(420, 300, 160, 30, 'wall'); addRect(420, 1170, 160, 30, 'wall');
-  addRect(500, 650, 50, 50, 'crate'); addRect(470, 800, 50, 50, 'crate');
-  addRect(650, 160, 40, 220, 'wall'); addRect(650, 1120, 40, 220, 'wall');
-  addRect(700, 560, 120, 40, 'wall'); addRect(700, 900, 120, 40, 'wall');
-  // точка A/C — руины
-  addRect(880, 120, 40, 140, 'wall'); addRect(880, 1240, 40, 140, 'wall');
-  addRect(980, 330, 60, 60, 'crate'); addRect(980, 1110, 60, 60, 'crate');
-  // центр
-  addRect(1000, 620, 50, 50, 'crate'); addRect(1000, 830, 50, 50, 'crate');
-  addRect(1120, 520, 80, 30, 'wall'); addRect(1120, 950, 80, 30, 'wall');
-  addRect(1170, 700, 30, 100, 'crate');
-  // граница-лес
-  addBush(380, 480, 55); addBush(380, 1020, 55);
-  addBush(600, 470, 45); addBush(600, 1030, 45);
-  addBush(820, 300, 60); addBush(820, 1200, 60);
-  addBush(780, 750, 70);
-  addBush(1080, 220, 50); addBush(1080, 1280, 50);
-  addBush(950, 520, 40); addBush(950, 980, 40);
-  addBush(300, 200, 70); addBush(300, 1300, 70);
-})();
-const FLAG_DEFS = [
-  { name: 'A', x: 1200, y: 230 },
-  { name: 'B', x: 1200, y: 750 },
-  { name: 'C', x: 1200, y: 1270 },
-];
-
-// ---------------------------------------------------------------------
-//  Утилиты
-// ---------------------------------------------------------------------
-const rand = (a, b) => a + Math.random() * (b - a);
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
-
-function segRect(x1, y1, x2, y2, r) {
-  // Liang–Barsky
-  let t0 = 0, t1 = 1;
-  const dx = x2 - x1, dy = y2 - y1;
-  const p = [-dx, dx, -dy, dy];
-  const q = [x1 - r.x, r.x + r.w - x1, y1 - r.y, r.y + r.h - y1];
-  for (let i = 0; i < 4; i++) {
-    if (p[i] === 0) { if (q[i] < 0) return false; }
-    else {
-      const t = q[i] / p[i];
-      if (p[i] < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
-      else { if (t < t0) return false; if (t < t1) t1 = t; }
-    }
-  }
-  return true;
-}
-function segCircle(x1, y1, x2, y2, cx, cy, r) {
-  const dx = x2 - x1, dy = y2 - y1;
-  const l2 = dx * dx + dy * dy || 1;
-  const t = clamp(((cx - x1) * dx + (cy - y1) * dy) / l2, 0, 1);
-  const px = x1 + t * dx, py = y1 + t * dy;
-  return (px - cx) ** 2 + (py - cy) ** 2 < r * r;
-}
-function pointInRect(x, y, r, pad = 0) {
-  return x > r.x - pad && x < r.x + r.w + pad && y > r.y - pad && y < r.y + r.h + pad;
-}
-function inBush(u) { return BUSHES.some(b => (u.x - b.x) ** 2 + (u.y - b.y) ** 2 < (b.r * 0.85) ** 2); }
-
-// ---------------------------------------------------------------------
-//  Навигационная сетка + A*
-// ---------------------------------------------------------------------
-const COLS = Math.ceil(WORLD.w / CELL), ROWS = Math.ceil(WORLD.h / CELL);
-const blocked = new Uint8Array(COLS * ROWS);
-for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
-  const x = c * CELL + CELL / 2, y = r * CELL + CELL / 2;
-  if (OBST.some(o => pointInRect(x, y, o, UNIT_R + 4))) blocked[r * COLS + c] = 1;
-}
-function cellOf(x, y) { return [clamp(Math.floor(x / CELL), 0, COLS - 1), clamp(Math.floor(y / CELL), 0, ROWS - 1)]; }
-function nearestFree(c, r) {
-  if (!blocked[r * COLS + c]) return [c, r];
-  for (let rad = 1; rad < 6; rad++)
-    for (let dr = -rad; dr <= rad; dr++) for (let dc = -rad; dc <= rad; dc++) {
-      const cc = c + dc, rr = r + dr;
-      if (cc >= 0 && rr >= 0 && cc < COLS && rr < ROWS && !blocked[rr * COLS + cc]) return [cc, rr];
-    }
-  return [c, r];
-}
-function findPath(sx, sy, tx, ty) {
-  let [sc, sr] = nearestFree(...cellOf(sx, sy));
-  let [tc, tr] = nearestFree(...cellOf(tx, ty));
-  const start = sr * COLS + sc, goal = tr * COLS + tc;
-  const g = new Float32Array(COLS * ROWS).fill(Infinity);
-  const came = new Int32Array(COLS * ROWS).fill(-1);
-  const closed = new Uint8Array(COLS * ROWS);
-  const heap = []; // [f, idx]
-  const push = (f, i) => { heap.push([f, i]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
-  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
-  const h = i => { const c = i % COLS, r = (i / COLS) | 0; const dx = Math.abs(c - tc), dy = Math.abs(r - tr); return dx + dy + (Math.SQRT2 - 2) * Math.min(dx, dy); };
-  g[start] = 0; push(h(start), start);
-  let iter = 0;
-  while (heap.length && iter++ < 6000) {
-    const [, cur] = pop();
-    if (cur === goal) break;
-    if (closed[cur]) continue;
-    closed[cur] = 1;
-    const c = cur % COLS, r = (cur / COLS) | 0;
-    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
-      if (!dr && !dc) continue;
-      const nc = c + dc, nr = r + dr;
-      if (nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS) continue;
-      const ni = nr * COLS + nc;
-      if (blocked[ni]) continue;
-      if (dr && dc && (blocked[r * COLS + nc] || blocked[nr * COLS + c])) continue;
-      const ng = g[cur] + (dr && dc ? Math.SQRT2 : 1);
-      if (ng < g[ni]) { g[ni] = ng; came[ni] = cur; push(ng + h(ni), ni); }
-    }
-  }
-  if (came[goal] === -1 && goal !== start) return [{ x: tx, y: ty }];
-  const path = [];
-  for (let i = goal; i !== -1 && i !== start; i = came[i]) path.push({ x: (i % COLS) * CELL + CELL / 2, y: ((i / COLS) | 0) * CELL + CELL / 2 });
-  path.reverse();
-  return path;
-}
+const NEAR_SENSE = 85;      // «чувствуем» противника вплотную даже спиной
+const HEAR_SHOT = 450;      // на таком расстоянии слышим выстрел
+const F = u => FIGHTERS[u.fid];
 
 // ---------------------------------------------------------------------
 //  Звук (синтез, без файлов)
@@ -196,11 +19,17 @@ function sfx(type, vol = 0.15) {
     const t = actx.currentTime;
     const o = actx.createOscillator(), g = actx.createGain();
     o.connect(g); g.connect(actx.destination);
-    if (type === 'shot') { o.type = 'square'; o.frequency.setValueAtTime(320, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.05); g.gain.setValueAtTime(vol * 0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.06); o.stop(t + 0.07); }
-    else if (type === 'bolt') { o.type = 'sawtooth'; o.frequency.setValueAtTime(600, t); o.frequency.exponentialRampToValueAtTime(120, t + 0.12); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13); o.stop(t + 0.14); }
-    else if (type === 'hit') { o.type = 'triangle'; o.frequency.setValueAtTime(900, t); o.frequency.setValueAtTime(600, t + 0.08); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.25); o.stop(t + 0.26); }
-    else if (type === 'ability') { o.type = 'sine'; o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.2); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.stop(t + 0.31); }
-    else if (type === 'flag') { o.type = 'sine'; o.frequency.setValueAtTime(520, t); o.frequency.setValueAtTime(780, t + 0.12); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.stop(t + 0.36); }
+    const env = (f0, f1, len, type0) => {
+      o.type = type0; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + len);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len + 0.01); o.stop(t + len + 0.02);
+    };
+    if (type === 'shot') { vol *= 0.4; env(320, 90, 0.05, 'square'); }
+    else if (type === 'silent') { vol *= 0.25; env(180, 80, 0.03, 'triangle'); }
+    else if (type === 'bolt') env(600, 120, 0.12, 'sawtooth');
+    else if (type === 'hit') env(900, 500, 0.25, 'triangle');
+    else if (type === 'ability') env(300, 900, 0.3, 'sine');
+    else if (type === 'flag') env(520, 780, 0.35, 'sine');
+    else if (type === 'boom') env(160, 40, 0.3, 'sawtooth');
     o.start(t);
   } catch (e) { /* без звука */ }
 }
@@ -210,52 +39,66 @@ function sfx(type, vol = 0.15) {
 // ---------------------------------------------------------------------
 let G = null;
 
-function makeUnit(team, cls, name, isPlayer, idx) {
-  const c = CLASSES[cls];
+function makeUnit(team, fid, name, isPlayer, idx, n) {
+  const f = FIGHTERS[fid];
   const sp = SPAWNS[team];
   return {
-    team, cls, name, isPlayer, idx,
-    x: sp.x + rand(-30, 30), y: sp.y + (idx - 1.5) * 50, angle: team === 0 ? 0 : Math.PI,
-    vx: 0, vy: 0,
+    team, fid, kit: f.kit, name, isPlayer, idx,
+    x: sp.x + rand(-20, 20), y: sp.y + (idx - (n - 1) / 2) * 36, angle: team === 0 ? 0 : Math.PI,
+    vx: 0, vy: 0, walk: rand(0, 6),
     state: 'alive', downT: 0, outT: 0, reviveP: 0,
-    ammo: c.mag, reloadT: 0, fireCD: 0, abilityCD: rand(1, 4), buffT: 0, dashT: 0, dashDir: 0,
-    revealT: 0, stillT: 0, suppressT: 0,
+    ammo: f.mag, reloadT: 0, fireCD: 0, abilityCD: rand(1, 4), buffT: 0, dashT: 0, dashDir: 0,
+    revealT: 0, stillT: 0, suppressT: 0, camoT: 0, leadT: 0, alertT: 0, alertAng: 0,
     // ИИ
-    path: [], pathT: 0, goal: null, goalT: 0, target: null, reactT: 0, strafe: rand(-1, 1) > 0 ? 1 : -1, strafeT: 0, bias: rand(0, 400),
+    path: [], pathT: 0, goal: null, goalT: 0, target: null, reactT: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, bias: rand(0, 400),
     hits: 0, outs: 0, revives: 0,
   };
 }
 
-function newGame(playerCls) {
-  const units = [];
-  // TGT: игрок + остальные бойцы
-  units.push(makeUnit(0, playerCls, CLASSES[playerCls].callsign, true, 0));
-  let i = 1;
-  for (const k of CLASS_ORDER) if (k !== playerCls) units.push(makeUnit(0, k, CLASSES[k].callsign, false, i++));
-  // Противник: тот же состав, чтобы было честно
-  const enemyNames = ['Синий-1', 'Синий-2', 'Синий-3', 'Синий-4'];
-  CLASS_ORDER.forEach((k, j) => units.push(makeUnit(1, k, enemyNames[j], false, j)));
+function newGame(playerFid) {
+  const cfg = { ...SETTINGS };
+  const mode = MODES[cfg.mode] || MODES.points;
+  cfg.target = cfg.winScore || mode.defScore;
+  loadMap(cfg.map);
+  const n = cfg.teamSize;
+  // состав: игрок + случайные бойцы TGT; у противника те же роли
+  const others = FIGHTER_ORDER.filter(k => k !== playerFid).sort(() => Math.random() - 0.5);
+  const roster = [playerFid, ...others].slice(0, n);
+  const units = roster.map((k, i) => makeUnit(0, k, FIGHTERS[k].callsign, i === 0, i, n));
+  roster.forEach((k, j) => units.push(makeUnit(1, k, `Синий-${j + 1}`, false, j, n)));
   G = {
-    units, player: units[0], bullets: [], smokes: [], grenades: [], fx: [], texts: [], feed: [],
-    flags: FLAG_DEFS.map(f => ({ ...f, prog: 0, owner: -1 })),
-    score: [0, 0], scoreAcc: 0, time: MATCH_TIME, reveal: [0, 0], visible: [new Set(), new Set()],
+    cfg, mode, units, player: units[0], bullets: [], smokes: [], grenades: [], decoys: [], fx: [], texts: [], feed: [],
+    flags: FLAG_DEFS.filter(f => mode.flags.includes(f.name)).map(f => ({ ...f, prog: 0, owner: -1 })),
+    score: [0, 0], scoreAcc: 0, time: cfg.matchTime || Infinity, reveal: [0, 0], visible: [new Set(), new Set()],
     paused: false, over: false, shake: 0,
   };
+  if (cfg.mode === 'milsim') G.score = [n, n];
 }
 
 // ---------------------------------------------------------------------
-//  Ввод
+//  Ввод и экран
 // ---------------------------------------------------------------------
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
+const fogC = document.createElement('canvas');
+const fctx = fogC.getContext('2d');
 let VW = 0, VH = 0, DPR = 1;
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   VW = window.innerWidth; VH = window.innerHeight;
-  canvas.width = VW * DPR; canvas.height = VH * DPR;
+  canvas.width = fogC.width = VW * DPR; canvas.height = fogC.height = VH * DPR;
   canvas.style.width = VW + 'px'; canvas.style.height = VH + 'px';
 }
 window.addEventListener('resize', resize); resize();
+
+// камуфляжные паттерны, уменьшенные под размер человечка
+const PAT = [CAMO_MOSS, CAMO_MULTI].map(cv => {
+  const p = ctx.createPattern(cv, 'repeat');
+  if (p.setTransform && window.DOMMatrix) p.setTransform(new DOMMatrix().scale(0.45));
+  return p;
+});
+const VEST = ['#55573c', '#a8946a'];
+const SKIN = '#d9a882';
 
 const keys = {};
 const mouse = { x: 0, y: 0, down: false };
@@ -277,23 +120,31 @@ const cam = { x: 0, y: 0 };
 function toWorld(sx, sy) { return { x: sx + cam.x, y: sy + cam.y }; }
 
 // ---------------------------------------------------------------------
-//  Видимость
+//  Видимость: конус взгляда, стены, дым, кусты
 // ---------------------------------------------------------------------
 function lineClear(x1, y1, x2, y2, ignoreSmoke = false) {
   for (const o of OBST) if (segRect(x1, y1, x2, y2, o)) return false;
   if (!ignoreSmoke) for (const s of G.smokes) if (s.r > 20 && segCircle(x1, y1, x2, y2, s.x, s.y, s.r * 0.8)) return false;
   return true;
 }
+function inViewCone(obs, x, y) {
+  const f = F(obs), d = Math.hypot(x - obs.x, y - obs.y);
+  if (d < NEAR_SENSE) return true;
+  if (!G.cfg.fog) return d < 1100;
+  return d <= f.view && Math.abs(angDiff(obs.angle, Math.atan2(y - obs.y, x - obs.x))) <= f.fov * Math.PI / 360;
+}
+function concealed(t) { return t.camoT > 0 || inBush(t); }
 function canSee(obs, t) {
   if (t.state === 'out') return false;
   if (G.reveal[obs.team] > 0) return true;
   const d = dist(obs, t);
-  if (d > 1100) return false;
+  const heard = t.revealT > 0 && d < HEAR_SHOT;
+  if (!heard && !inViewCone(obs, t.x, t.y)) return false;
   if (!lineClear(obs.x, obs.y, t.x, t.y)) return false;
   if (t.state !== 'alive' || t.revealT > 0) return true;
-  if (inBush(t)) {
-    const detect = (t.cls === 'sniper' && t.stillT > 0.6) ? 35 : 110;
-    return d < detect;
+  if (concealed(t)) {
+    const still = t.stillT > 0.6 && (F(t).ghillie || t.camoT > 0);
+    return d < (still ? 35 : 110);
   }
   return true;
 }
@@ -307,95 +158,165 @@ function updateVisibility() {
     }
   }
 }
+// многоугольник обзора игрока: лучи до стен и дыма
+function castRay(x, y, a, len) {
+  const dx = Math.cos(a), dy = Math.sin(a);
+  let t = len;
+  for (const o of OBST) { const h = rayRect(x, y, dx, dy, o); if (h < t) t = h; }
+  for (const s of G.smokes) if (s.r > 20) { const h = rayCircle(x, y, dx, dy, s.x, s.y, s.r * 0.8); if (h < t) t = h; }
+  return [x + dx * t, y + dy * t];
+}
+function viewPolygon(u) {
+  const f = F(u), half = f.fov * Math.PI / 360, pts = [];
+  const push = (rel, len) => pts.push(castRay(u.x, u.y, u.angle + rel, len));
+  for (let a = -Math.PI; a < -half; a += 0.12) push(a, NEAR_SENSE);
+  push(-half, NEAR_SENSE);
+  for (let a = -half; a < half; a += 0.007) push(a, f.view);
+  push(half, f.view); push(half, NEAR_SENSE);
+  for (let a = half + 0.12; a < Math.PI; a += 0.12) push(a, NEAR_SENSE);
+  return pts;
+}
 
 // ---------------------------------------------------------------------
 //  Оружие и способности
 // ---------------------------------------------------------------------
 function startReload(u) {
-  const c = CLASSES[u.cls];
-  if (u.state !== 'alive' || u.reloadT > 0 || u.ammo === c.mag) return;
-  u.reloadT = c.reload;
+  if (u.state !== 'alive' || u.reloadT > 0 || u.ammo === F(u).mag) return;
+  u.reloadT = F(u).reload * (u.leadT > 0 ? 0.5 : 1);
+}
+function spawnBB(u, x, y, a, speed, range) {
+  const b = { x, y, px: x, py: y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, travel: 0, range, team: u.team, owner: u, suppress: false };
+  G.bullets.push(b);
+  return b;
 }
 function tryFire(u) {
-  const c = CLASSES[u.cls];
+  const f = F(u);
   if (u.state !== 'alive' || u.fireCD > 0 || u.reloadT > 0 || u.dashT > 0) return;
   if (u.ammo <= 0) { startReload(u); return; }
-  const fast = u.buffT > 0;
-  u.fireCD = c.rof * (fast ? 0.55 : 1);
+  const fast = u.buffT > 0 && (u.kit === 'dash' || u.kit === 'suppress');
+  u.fireCD = f.rof * (fast ? 0.55 : 1);
   u.ammo--;
   const sup = u.suppressT > 0 ? 0.08 : 0;
-  const moving = Math.hypot(u.vx, u.vy) > 20 ? (u.cls === 'sniper' ? 0.05 : 0.02) : 0;
-  const a = u.angle + (Math.random() - 0.5) * 2 * (c.spread * (fast && u.cls === 'mg' ? 0.8 : 1) + sup + moving);
-  const sp = c.bbSpeed * rand(0.95, 1.05);
-  G.bullets.push({
-    x: u.x + Math.cos(u.angle) * (UNIT_R + 6), y: u.y + Math.sin(u.angle) * (UNIT_R + 6),
-    vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, travel: 0, range: c.range * rand(0.9, 1.05),
-    team: u.team, owner: u, suppress: u.cls === 'mg' && fast, px: u.x, py: u.y,
-  });
-  u.revealT = 1.2; // вспышка/звук выдаёт позицию
+  const moving = Math.hypot(u.vx, u.vy) > 20 ? (f.rof > 0.3 ? 0.05 : 0.02) : 0;
+  const spread = (f.spread + sup + moving) * (u.leadT > 0 ? 0.6 : 1);
+  const mx = u.x + Math.cos(u.angle) * (UNIT_R + 8), my = u.y + Math.sin(u.angle) * (UNIT_R + 8);
+  for (let i = 0; i < (f.pellets || 1); i++) {
+    const a = u.angle + (Math.random() - 0.5) * 2 * spread;
+    const b = spawnBB(u, mx, my, a, f.bbSpeed * rand(0.95, 1.05), f.range * rand(0.9, 1.05));
+    b.px = u.x; b.py = u.y;
+    b.suppress = u.kit === 'suppress' && u.buffT > 0;
+  }
+  u.revealT = f.silent ? 0.12 : 1.2; // вспышка и звук выдают позицию, глушитель почти нет
+  u.camoT = 0;                       // выстрел снимает маскировку «Живой куст»
   if (u.ammo <= 0) startReload(u);
-  if (u.isPlayer) sfx(u.cls === 'sniper' ? 'bolt' : 'shot', 0.12);
-  else if (dist(u, G.player) < 600) sfx(u.cls === 'sniper' ? 'bolt' : 'shot', 0.03);
+  const snd = f.silent ? 'silent' : f.rof > 0.3 ? 'bolt' : 'shot';
+  if (u.isPlayer) sfx(snd, 0.12);
+  else if (dist(u, G.player) < 600) sfx(snd, 0.03);
+}
+
+function throwTo(u, aimPt, max) {
+  let tx = aimPt.x, ty = aimPt.y;
+  const d = Math.hypot(tx - u.x, ty - u.y);
+  if (d > max) { tx = u.x + (tx - u.x) / d * max; ty = u.y + (ty - u.y) / d * max; }
+  return [clamp(tx, 20, WORLD.w - 20), clamp(ty, 20, WORLD.h - 20)];
 }
 function useAbility(u, aimPt) {
   if (u.state !== 'alive' || u.abilityCD > 0) return false;
-  const c = CLASSES[u.cls];
-  u.abilityCD = c.cd;
-  if (u.cls === 'assault') {
-    let mx = u.vx, my = u.vy;
-    if (Math.hypot(mx, my) < 10) { mx = Math.cos(u.angle); my = Math.sin(u.angle); }
-    u.dashDir = Math.atan2(my, mx); u.dashT = 0.2; u.buffT = 3;
-  } else if (u.cls === 'sniper') {
-    G.reveal[u.team] = 6;
-    G.fx.push({ kind: 'ping', x: u.x, y: u.y, t: 0, life: 1.2, team: u.team });
-  } else if (u.cls === 'mg') {
-    u.buffT = 4;
-  } else if (u.cls === 'medic') {
-    let tx = aimPt.x, ty = aimPt.y;
-    const d = Math.hypot(tx - u.x, ty - u.y), max = 380;
-    if (d > max) { tx = u.x + (tx - u.x) / d * max; ty = u.y + (ty - u.y) / d * max; }
-    G.grenades.push({ sx: u.x, sy: u.y, x: u.x, y: u.y, tx, ty, t: 0, life: 0.6 });
+  const f = F(u);
+  aimPt = aimPt || { x: u.x + Math.cos(u.angle) * 200, y: u.y + Math.sin(u.angle) * 200 };
+  switch (u.kit) {
+    case 'dash': {
+      let mx = u.vx, my = u.vy;
+      if (Math.hypot(mx, my) < 10) { mx = Math.cos(u.angle); my = Math.sin(u.angle); }
+      u.dashDir = Math.atan2(my, mx); u.dashT = 0.2; u.buffT = 3;
+      break;
+    }
+    case 'recon':
+      G.reveal[u.team] = 6;
+      G.fx.push({ kind: 'ping', x: u.x, y: u.y, t: 0, life: 1.2 });
+      break;
+    case 'suppress': u.buffT = 4; break;
+    case 'bush': u.camoT = 8; break;
+    case 'smoke': {
+      const [tx, ty] = throwTo(u, aimPt, 380);
+      G.grenades.push({ kind: 'smoke', owner: u, sx: u.x, sy: u.y, x: u.x, y: u.y, tx, ty, t: 0, life: 0.6 });
+      break;
+    }
+    case 'grenade': {
+      const [tx, ty] = throwTo(u, aimPt, 340);
+      G.grenades.push({ kind: 'bb', owner: u, sx: u.x, sy: u.y, x: u.x, y: u.y, tx, ty, t: 0, life: 0.75 });
+      break;
+    }
+    case 'clown': {
+      const [tx, ty] = throwTo(u, aimPt, 160);
+      const d = { x: tx, y: ty, team: u.team, owner: u, t: 7, hp: 4, isDecoy: true, state: 'alive', vx: 0, vy: 0, angle: u.angle };
+      if (OBST.some(o => pointInRect(d.x, d.y, o, 12))) { d.x = u.x; d.y = u.y; }
+      G.decoys.push(d);
+      break;
+    }
+    case 'lead':
+      for (const m of G.units) if (m.team === u.team && m.state === 'alive' && dist(m, u) < 280) { m.leadT = 6; m.suppressT = 0; }
+      G.fx.push({ kind: 'ring', x: u.x, y: u.y, t: 0, life: 0.6, r: 280 });
+      break;
+    case 'radio': {
+      let n = 0;
+      for (const m of G.units) if (m.team === u.team && m !== u) {
+        if (m.state === 'out' && m.outT !== Infinity) { m.outT = 0; n++; }
+        else if (m.state === 'down') { m.downT += 6; n++; }
+      }
+      if (u.team === 0) addFeed(`${u.name}: «База, приём!» (${n})`, TEAM_COLORS[0]);
+      break;
+    }
   }
-  if (u.team === 0) addFeed(`${u.name}: «${c.ability}»`, TEAM_COLORS[0]);
+  u.abilityCD = f.cd;
+  if (u.team === 0 && u.kit !== 'radio') addFeed(`${u.name}: «${f.ability}»`, TEAM_COLORS[0]);
   if (u.isPlayer || dist(u, G.player) < 500) sfx('ability', u.isPlayer ? 0.12 : 0.04);
   return true;
 }
 
 function hitUnit(victim, shooter) {
-  victim.state = 'down'; victim.downT = DOWN_TIME; victim.reviveP = 0; victim.reloadT = 0;
-  victim.vx = victim.vy = 0;
-  shooter.hits++; victim.outs++;
-  G.score[shooter.team] += 3;
-  G.texts.push({ x: victim.x, y: victim.y - 26, text: 'ХИТ!', t: 0, life: 1.3, color: '#fff' });
-  addFeed(`${shooter.name} ⟶ ${victim.name}`, TEAM_COLORS[shooter.team]);
+  const friendly = victim.team === shooter.team;
+  victim.state = 'down'; victim.downT = G.cfg.downTime; victim.reviveP = 0; victim.reloadT = 0;
+  victim.vx = victim.vy = 0; victim.camoT = 0; victim.buffT = 0; victim.dashT = 0;
+  victim.outs++;
+  if (!friendly) { shooter.hits++; if (G.cfg.mode !== 'milsim') G.score[shooter.team] += G.mode.hitScore; }
+  G.texts.push({ x: victim.x, y: victim.y - 26, text: friendly ? 'ХИТ (свой)!' : 'ХИТ!', t: 0, life: 1.3, color: '#fff' });
+  addFeed(`${shooter.name} ⟶ ${victim.name}${friendly ? ' (по своим)' : ''}`, friendly ? '#ff5b5b' : TEAM_COLORS[shooter.team]);
   for (let i = 0; i < 10; i++) G.fx.push({ kind: 'spark', x: victim.x, y: victim.y, vx: rand(-120, 120), vy: rand(-120, 120), t: 0, life: 0.4 });
   if (victim.isPlayer) { G.shake = 8; sfx('hit', 0.2); }
   else if (shooter.isPlayer) sfx('hit', 0.12);
+  if (G.cfg.downTime <= 0) goOut(victim);
 }
-function goOut(u) { u.state = 'out'; u.outT = RESPAWN_TIME; u.path = []; }
+function goOut(u) {
+  u.state = 'out'; u.path = []; u.downT = 0;
+  if (G.cfg.mode === 'milsim') { u.outT = Infinity; addFeed(`${u.name} выбыл`, '#aaa'); }
+  else u.outT = G.cfg.respawnTime;
+}
 function respawn(u) {
   const sp = SPAWNS[u.team];
-  u.x = sp.x + rand(-40, 40); u.y = sp.y + rand(-120, 120);
-  u.state = 'alive'; u.ammo = CLASSES[u.cls].mag; u.reloadT = 0; u.path = []; u.target = null; u.buffT = 0;
+  u.x = sp.x + rand(-30, 30); u.y = sp.y + rand(-150, 150);
+  u.state = 'alive'; u.ammo = F(u).mag; u.reloadT = 0; u.path = []; u.target = null; u.buffT = 0; u.goal = null;
+  collide(u);
 }
-function addFeed(text, color) { G.feed.unshift({ text, color, t: 6 }); if (G.feed.length > 6) G.feed.pop(); }
+function addFeed(text, color) { G.feed.unshift({ text, color, t: 6 }); if (G.feed.length > 7) G.feed.pop(); }
 
 // ---------------------------------------------------------------------
 //  Движение и коллизии
 // ---------------------------------------------------------------------
 function moveUnit(u, dx, dy, dt) {
-  let speed = CLASSES[u.cls].speed;
+  let speed = F(u).speed;
   if (u.suppressT > 0) speed *= 0.6;
   if (u.reloadT > 0) speed *= 0.85;
   if (u.dashT > 0) { dx = Math.cos(u.dashDir); dy = Math.sin(u.dashDir); speed = 1100; }
   const l = Math.hypot(dx, dy);
   if (l > 0) { dx /= l; dy /= l; }
-  // плавное ускорение
   const k = u.dashT > 0 ? 1 : Math.min(1, dt * 14);
   u.vx += (dx * speed - u.vx) * k; u.vy += (dy * speed - u.vy) * k;
   u.x += u.vx * dt; u.y += u.vy * dt;
   collide(u);
-  if (Math.hypot(u.vx, u.vy) < 15) u.stillT += dt; else u.stillT = 0;
+  const sp = Math.hypot(u.vx, u.vy);
+  u.walk += sp * dt * 0.08;
+  if (sp < 15) u.stillT += dt; else u.stillT = 0;
 }
 function collide(u) {
   u.x = clamp(u.x, UNIT_R, WORLD.w - UNIT_R); u.y = clamp(u.y, UNIT_R, WORLD.h - UNIT_R);
@@ -413,42 +334,89 @@ function collide(u) {
 // ---------------------------------------------------------------------
 //  ИИ
 // ---------------------------------------------------------------------
+function freePoint(x, y) { const [c, r] = cellOf(x, y); return !blocked[r * COLS + c]; }
 function chooseGoal(u) {
-  // Медик: в приоритете — «хитованные» союзники
-  if (u.cls === 'medic') {
-    const down = G.units.filter(o => o.team === u.team && o.state === 'down' && o.downT > 2 && dist(o, u) < 600);
+  // Медик: в приоритете «хитованные» союзники
+  if (F(u).medic) {
+    const down = G.units.filter(o => o.team === u.team && o.state === 'down' && o.downT > 2 && dist(o, u) < 650);
     if (down.length) { down.sort((a, b) => dist(a, u) - dist(b, u)); return { x: down[0].x, y: down[0].y, revive: down[0] }; }
   }
-  // Флаги: не наши — приоритет, плюс личное смещение, чтобы бойцы расходились
+  const longRange = F(u).range > 750;
+  // Режимы без точек: идём на замеченного противника или прочёсываем карту
+  if (!G.flags.length) {
+    const seen = [...G.visible[u.team]].filter(e => e.state === 'alive');
+    for (let tries = 0; tries < 8; tries++) {
+      let g;
+      if (seen.length) {
+        seen.sort((a, b) => dist(a, u) - dist(b, u));
+        const e = seen[0], off = longRange ? 350 : 120, a = Math.atan2(u.y - e.y, u.x - e.x) + rand(-0.6, 0.6);
+        g = { x: clamp(e.x + Math.cos(a) * off, 40, WORLD.w - 40), y: clamp(e.y + Math.sin(a) * off, 40, WORLD.h - 40) };
+      } else {
+        const toward = u.team === 0 ? 1 : -1;
+        g = { x: clamp(WORLD.w / 2 + toward * rand(-300, longRange ? 150 : WORLD.w * 0.38), 60, WORLD.w - 60), y: rand(100, WORLD.h - 100) };
+      }
+      if (freePoint(g.x, g.y)) return g;
+    }
+    return { x: WORLD.w / 2, y: WORLD.h / 2 };
+  }
+  // Точки: не наши в приоритете, плюс личное смещение, чтобы бойцы расходились
   let best = null, bestS = Infinity;
   G.flags.forEach((f, i) => {
     let s = Math.hypot(f.x - u.x, f.y - u.y);
     if (f.owner === u.team && Math.abs(f.prog) >= 100) s += 700;
     s += ((u.idx + i) % 3) * 150 + (u.bias * ((i + u.idx) % 2));
-    if (u.cls === 'sniper') s += (i === 1 ? 250 : 0); // снайпер любит фланги
+    if (longRange && G.flags.length > 1 && f.name === 'B') s += 250;
     if (s < bestS) { bestS = s; best = f; }
   });
-  // Снайпер держит дистанцию у точки, остальные заходят на неё
-  const off = u.cls === 'sniper' ? 260 : 45;
+  const off = longRange && MAP.theme === 'forest' ? 260 : 45;
   const side = u.team === 0 ? -1 : 1;
-  return { x: best.x + side * rand(off * 0.6, off) + rand(-25, 25), y: best.y + rand(-off * 0.6, off * 0.6) };
+  for (let tries = 0; tries < 8; tries++) {
+    const g = { x: best.x + side * rand(off * 0.6, off) + rand(-25, 25), y: best.y + rand(-off * 0.6, off * 0.6) };
+    if (freePoint(g.x, g.y)) return g;
+  }
+  return { x: best.x, y: best.y };
+}
+
+function aiAbility(u, target, td) {
+  if (u.abilityCD > 0) return;
+  const allies = G.units.filter(m => m.team === u.team && m !== u);
+  switch (u.kit) {
+    case 'dash':
+      if (target && td < 380) { const a = Math.atan2(target.y - u.y, target.x - u.x) + u.strafe * 1.2; u.vx = Math.cos(a) * 100; u.vy = Math.sin(a) * 100; useAbility(u); }
+      break;
+    case 'suppress': if (target) useAbility(u); break;
+    case 'bush': if (target && td > 350) useAbility(u); break;
+    case 'recon': if (!target && !G.visible[u.team].size && G.reveal[u.team] <= 0) useAbility(u); break;
+    case 'smoke': if (target && ((u.goal && u.goal.revive) || td < 300)) useAbility(u, { x: (u.x + target.x) / 2, y: (u.y + target.y) / 2 }); break;
+    case 'grenade': if (target && td > 120 && td < 360) useAbility(u, target); break;
+    case 'clown': if (target && !target.isDecoy && td < 450) useAbility(u, { x: u.x + Math.cos(u.angle + 1.2 * u.strafe) * 120, y: u.y + Math.sin(u.angle + 1.2 * u.strafe) * 120 }); break;
+    case 'lead': if (target && allies.filter(m => m.state === 'alive' && dist(m, u) < 280).length >= 2) useAbility(u); break;
+    case 'radio': if (allies.filter(m => m.state !== 'alive' && m.outT !== Infinity).length >= 2) useAbility(u); break;
+  }
 }
 
 function updateAI(u, dt) {
-  const c = CLASSES[u.cls];
-  // цель
-  const seen = G.visible[u.team];
+  const f = F(u);
+  const skill = u.team === 1 ? DIFFICULTY[G.cfg.difficulty] || DIFFICULTY.normal : { aim: 1, react: 1 };
+  // цель: противники, которых видит команда (переговоры по рации), и клоуны-манекены
   let target = null, td = Infinity;
-  for (const e of seen) {
+  for (const e of G.visible[u.team]) {
     if (e.state !== 'alive') continue;
     const d = dist(u, e);
-    if (d > c.range * 1.05) continue;
+    if (d > f.range * 1.05 || d >= td) continue;
     if (!lineClear(u.x, u.y, e.x, e.y)) continue;
-    if (d < td) { td = d; target = e; }
+    td = d; target = e;
   }
-  if (target !== u.target) { u.target = target; u.reactT = rand(0.3, 0.6) + (u.suppressT > 0 ? 0.3 : 0); }
+  for (const dc of G.decoys) {
+    if (dc.team === u.team) continue;
+    const d = dist(u, dc);
+    if (d > Math.min(f.range, 700) || d * 0.7 >= td) continue;
+    if (!lineClear(u.x, u.y, dc.x, dc.y)) continue;
+    td = d; target = dc;
+  }
+  if (target !== u.target) { u.target = target; u.reactT = (rand(0.3, 0.6) + (u.suppressT > 0 ? 0.3 : 0)) * skill.react; }
 
-  // цель движения
+  // куда идти
   u.goalT -= dt;
   if (!u.goal || u.goalT <= 0 || (u.goal.revive && u.goal.revive.state !== 'down')) {
     u.goal = chooseGoal(u); u.goalT = rand(3, 5); u.path = [];
@@ -458,61 +426,61 @@ function updateAI(u, dt) {
   if (u.pathT <= 0 || !u.path.length) { u.path = findPath(u.x, u.y, u.goal.x, u.goal.y); u.pathT = rand(1.2, 1.8); }
 
   let mx = 0, my = 0;
-  while (u.path.length && Math.hypot(u.path[0].x - u.x, u.path[0].y - u.y) < 14) u.path.shift();
+  while (u.path.length && Math.hypot(u.path[0].x - u.x, u.path[0].y - u.y) < 12) u.path.shift();
   const atGoal = Math.hypot(u.goal.x - u.x, u.goal.y - u.y) < 30;
   if (u.path.length && !atGoal) { mx = u.path[0].x - u.x; my = u.path[0].y - u.y; }
 
   if (target) {
-    // в бою: прицел, стрейф, огонь
-    const lead = td / c.bbSpeed;
+    const lead = td / f.bbSpeed;
     const ax = target.x + target.vx * lead * 0.6, ay = target.y + target.vy * lead * 0.6;
     const want = Math.atan2(ay - u.y, ax - u.x);
-    const err = (u.suppressT > 0 ? 0.2 : 0.07) * (u.team === 1 ? 1.1 : 1);
+    const err = (u.suppressT > 0 ? 0.2 : 0.07) * skill.aim * (u.leadT > 0 ? 0.6 : 1);
     u.angle += angDiff(u.angle, want + Math.sin(performance.now() / 300 + u.bias) * err) * Math.min(1, dt * 8);
     u.strafeT -= dt;
     if (u.strafeT <= 0) { u.strafe = -u.strafe; u.strafeT = rand(0.6, 1.4); }
-    const goingToRevive = !!u.goal.revive;
-    if (u.cls === 'sniper') { mx = 0; my = 0; } // снайпер замирает для точного выстрела
-    else if (!goingToRevive) {
+    if (f.range > 750 || u.camoT > 0) { mx = 0; my = 0; } // снайперы замирают для точного выстрела
+    else if (!u.goal.revive) {
       const px = -Math.sin(want) * u.strafe, py = Math.cos(want) * u.strafe;
-      const keep = td < c.range * 0.45 ? -0.6 : 0.2;
+      const keep = td < f.range * 0.45 ? -0.6 : 0.2;
       mx = mx * 0.3 + px + Math.cos(want) * keep; my = my * 0.3 + py + Math.sin(want) * keep;
     }
     u.reactT -= dt;
     if (u.reactT <= 0 && Math.abs(angDiff(u.angle, want)) < 0.25) tryFire(u);
-    // способности в бою
-    if (u.abilityCD <= 0) {
-      if (u.cls === 'assault' && td < 380) { u.vx = Math.cos(want + u.strafe * 1.2) * 100; u.vy = Math.sin(want + u.strafe * 1.2) * 100; useAbility(u); }
-      if (u.cls === 'mg') useAbility(u);
-      if (u.cls === 'medic' && (goingToRevive || td < 300)) useAbility(u, { x: (u.x + target.x) / 2, y: (u.y + target.y) / 2 });
-    }
   } else {
-    if (Math.hypot(mx, my) > 1) u.angle += angDiff(u.angle, Math.atan2(my, mx)) * Math.min(1, dt * 6);
-    if (u.ammo < CLASSES[u.cls].mag * 0.5) startReload(u);
-    if (u.cls === 'sniper' && u.abilityCD <= 0 && !seen.size) useAbility(u);
+    // куда смотреть: на шар/звук рядом → на замеченного командой врага → по ходу движения → осматриваемся
+    let look = null;
+    if (u.alertT > 0) look = u.alertAng;
+    else {
+      let best = 900;
+      for (const e of G.visible[u.team]) { const d = dist(u, e); if (d < best) { best = d; look = Math.atan2(e.y - u.y, e.x - u.x); } }
+    }
+    if (look === null) look = Math.hypot(mx, my) > 1 ? Math.atan2(my, mx) : u.angle + Math.sin(performance.now() / 900 + u.bias) * 0.03;
+    u.angle += angDiff(u.angle, look) * Math.min(1, dt * 6);
+    if (u.ammo < f.mag * 0.5) startReload(u);
   }
+  aiAbility(u, target, td);
   moveUnit(u, mx, my, dt);
 }
 
 // ---------------------------------------------------------------------
-//  Обновление
+//  Обновление мира
 // ---------------------------------------------------------------------
+const TIMERS = ['buffT', 'dashT', 'revealT', 'suppressT', 'camoT', 'leadT', 'alertT'];
 function update(dt) {
   if (G.paused || G.over) return;
   G.time -= dt;
   G.reveal[0] = Math.max(0, G.reveal[0] - dt); G.reveal[1] = Math.max(0, G.reveal[1] - dt);
   updateVisibility();
 
-  const P = G.player;
   for (const u of G.units) {
     u.fireCD -= dt; u.abilityCD = Math.max(0, u.abilityCD - dt);
-    u.buffT = Math.max(0, u.buffT - dt); u.dashT = Math.max(0, u.dashT - dt);
-    u.revealT = Math.max(0, u.revealT - dt); u.suppressT = Math.max(0, u.suppressT - dt);
-    if (u.reloadT > 0) { u.reloadT -= dt; if (u.reloadT <= 0) { u.reloadT = 0; u.ammo = CLASSES[u.cls].mag; } }
+    for (const k of TIMERS) u[k] = Math.max(0, u[k] - dt);
+    if (u.camoT > 0 && Math.hypot(u.vx, u.vy) > 120) u.camoT = Math.max(0, u.camoT - dt * 2); // бег сбивает маскировку
+    if (u.reloadT > 0) { u.reloadT -= dt; if (u.reloadT <= 0) { u.reloadT = 0; u.ammo = F(u).mag; } }
 
     if (u.state === 'down') {
       u.downT -= dt;
-      const medic = G.units.find(m => m.team === u.team && m.cls === 'medic' && m.state === 'alive' && m !== u && dist(m, u) < 36);
+      const medic = G.units.find(m => m.team === u.team && F(m).medic && m.state === 'alive' && m !== u && dist(m, u) < 36);
       if (medic) {
         u.reviveP += dt;
         if (u.reviveP >= REVIVE_TIME) {
@@ -551,8 +519,7 @@ function update(dt) {
     b.px = b.x; b.py = b.y;
     const sx = b.vx * dt, sy = b.vy * dt;
     b.x += sx; b.y += sy; b.travel += Math.hypot(sx, sy);
-    // хоп-ап: к концу дистанции шар теряет скорость
-    if (b.travel > b.range * 0.7) { b.vx *= 1 - dt * 2.5; b.vy *= 1 - dt * 2.5; }
+    if (b.travel > b.range * 0.7) { b.vx *= 1 - dt * 2.5; b.vy *= 1 - dt * 2.5; } // хоп-ап «выдыхается»
     if (b.travel > b.range || Math.hypot(b.vx, b.vy) < 120) { b.dead = true; continue; }
     if (b.x < 0 || b.y < 0 || b.x > WORLD.w || b.y > WORLD.h) { b.dead = true; continue; }
     if (OBST.some(o => segRect(b.px, b.py, b.x, b.y, o))) {
@@ -560,25 +527,44 @@ function update(dt) {
       G.fx.push({ kind: 'spark', x: b.px, y: b.py, vx: rand(-60, 60), vy: rand(-60, 60), t: 0, life: 0.2 });
       continue;
     }
+    for (const dc of G.decoys) {
+      if (dc.team === b.team || dc.t <= 0 || !segCircle(b.px, b.py, b.x, b.y, dc.x, dc.y, 13)) continue;
+      b.dead = true; dc.hp--;
+      if (dc.hp <= 0) { dc.t = 0; G.texts.push({ x: dc.x, y: dc.y - 20, text: 'Клоун лопнул', t: 0, life: 1, color: '#ffb3d1' }); }
+      break;
+    }
+    if (b.dead) continue;
     for (const u of G.units) {
-      if (u.team === b.team || u.state !== 'alive') continue;
+      if (u.state !== 'alive' || u === b.owner || (u.team === b.team && !G.cfg.friendlyFire)) continue;
       if (segCircle(b.px, b.py, b.x, b.y, u.x, u.y, UNIT_R + 1)) { b.dead = true; hitUnit(u, b.owner); break; }
-      if (segCircle(b.px, b.py, b.x, b.y, u.x, u.y, b.suppress ? 70 : 35)) u.suppressT = Math.max(u.suppressT, b.suppress ? 1.6 : 0.5);
+      if (u.team !== b.team && segCircle(b.px, b.py, b.x, b.y, u.x, u.y, b.suppress ? 70 : 35)) {
+        if (!F(u).unshakable && u.leadT <= 0) u.suppressT = Math.max(u.suppressT, b.suppress ? 1.6 : 0.5);
+        u.alertT = 1.5; u.alertAng = Math.atan2(-b.vy, -b.vx);
+      }
     }
   }
   G.bullets = G.bullets.filter(b => !b.dead);
 
-  // гранаты и дым
+  // гранаты, дым, манекены
   for (const g of G.grenades) {
     g.t += dt; const k = Math.min(1, g.t / g.life);
     g.x = g.sx + (g.tx - g.sx) * k; g.y = g.sy + (g.ty - g.sy) * k;
-    if (k >= 1) { g.dead = true; G.smokes.push({ x: g.tx, y: g.ty, r: 0, t: 0, life: 8 }); }
+    if (k < 1) continue;
+    g.dead = true;
+    if (g.kind === 'smoke') G.smokes.push({ x: g.tx, y: g.ty, r: 0, t: 0, life: 8 });
+    else {
+      for (let i = 0; i < 30; i++) spawnBB(g.owner, g.tx, g.ty, i / 30 * Math.PI * 2 + rand(-0.05, 0.05), rand(330, 420), rand(140, 190));
+      G.fx.push({ kind: 'ring', x: g.tx, y: g.ty, t: 0, life: 0.35, r: 60 });
+      if (dist(g, G.player) < 700) sfx('boom', 0.15);
+    }
   }
   G.grenades = G.grenades.filter(g => !g.dead);
   for (const s of G.smokes) { s.t += dt; s.r = Math.min(115, s.t * 160) * (s.t > s.life - 1 ? Math.max(0, s.life - s.t) : 1); }
   G.smokes = G.smokes.filter(s => s.t < s.life);
+  for (const d of G.decoys) d.t -= dt;
+  G.decoys = G.decoys.filter(d => d.t > 0);
 
-  // флаги
+  // точки
   for (const f of G.flags) {
     const n = [0, 0];
     for (const u of alive) if (Math.hypot(u.x - f.x, u.y - f.y) < FLAG_R) n[u.team]++;
@@ -587,10 +573,7 @@ function update(dt) {
     const prev = f.owner;
     if (f.prog >= 100) f.owner = 0; else if (f.prog <= -100) f.owner = 1;
     else if ((f.owner === 0 && f.prog <= 0) || (f.owner === 1 && f.prog >= 0)) f.owner = -1;
-    if (prev !== f.owner && f.owner !== -1) {
-      addFeed(`Точка ${f.name}: ${TEAM_NAMES[f.owner]}`, TEAM_COLORS[f.owner]);
-      sfx('flag', 0.1);
-    }
+    if (prev !== f.owner && f.owner !== -1) { addFeed(`Точка ${f.name}: ${TEAM_NAMES[f.owner]}`, TEAM_COLORS[f.owner]); sfx('flag', 0.1); }
   }
   G.scoreAcc += dt;
   while (G.scoreAcc >= 1) { G.scoreAcc -= 1; for (const f of G.flags) if (f.owner >= 0) G.score[f.owner]++; }
@@ -605,7 +588,10 @@ function update(dt) {
   G.shake = Math.max(0, G.shake - dt * 30);
 
   // конец матча
-  if (G.score[0] >= WIN_SCORE || G.score[1] >= WIN_SCORE || G.time <= 0) endGame();
+  if (G.cfg.mode === 'milsim') {
+    G.score = [0, 1].map(t => G.units.filter(u => u.team === t && u.state !== 'out').length);
+    if (!G.score[0] || !G.score[1] || G.time <= 0) endGame();
+  } else if (G.score[0] >= G.cfg.target || G.score[1] >= G.cfg.target || G.time <= 0) endGame();
 }
 
 function endGame() {
@@ -613,91 +599,155 @@ function endGame() {
   const win = G.score[0] > G.score[1] ? 0 : G.score[1] > G.score[0] ? 1 : -1;
   document.getElementById('endTitle').textContent = win === 0 ? 'Победа TGT!' : win === 1 ? 'Поражение' : 'Ничья';
   const rows = G.units.filter(u => u.team === 0).map(u =>
-    `<div><b style="color:${TEAM_COLORS[0]}">${u.name}</b> (${CLASSES[u.cls].role}) — хитов: ${u.hits}, выбит: ${u.outs}${u.cls === 'medic' ? `, поднял: ${u.revives}` : ''}</div>`).join('');
-  document.getElementById('endText').innerHTML = `<p>Счёт ${G.score[0]} : ${G.score[1]}</p>${rows}`;
+    `<div><b style="color:${TEAM_COLORS[0]}">${u.name}</b> (${F(u).role}): хитов ${u.hits}, выбит ${u.outs}${F(u).medic ? `, поднял ${u.revives}` : ''}</div>`).join('');
+  const head = G.cfg.mode === 'milsim' ? `В строю: TGT ${G.score[0]}, противник ${G.score[1]}` : `Счёт ${G.score[0]} : ${G.score[1]}`;
+  document.getElementById('endText').innerHTML = `<p>${G.mode.name} · ${MAP.name}<br>${head}</p>${rows}`;
   document.getElementById('end').classList.remove('hidden');
 }
 
 // ---------------------------------------------------------------------
-//  Рендер
+//  Человечек сверху (лицом по +X)
 // ---------------------------------------------------------------------
-const ground = document.createElement('canvas');
-(function paintGround() {
-  ground.width = WORLD.w; ground.height = WORLD.h;
-  const g = ground.getContext('2d');
-  g.fillStyle = '#3c4a2b'; g.fillRect(0, 0, WORLD.w, WORLD.h);
-  for (let i = 0; i < 2600; i++) {
-    g.fillStyle = `rgba(${rand(40, 90) | 0},${rand(60, 100) | 0},${rand(25, 50) | 0},${rand(0.15, 0.4)})`;
-    g.beginPath(); g.arc(rand(0, WORLD.w), rand(0, WORLD.h), rand(4, 26), 0, Math.PI * 2); g.fill();
+function leafy(n, rx, ry, size, seed) {
+  const cols = ['#4a5a2e', '#5f6e3a', '#3c4a26', '#6d6a44'];
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2 + seed;
+    ctx.fillStyle = cols[i % 4];
+    ctx.beginPath(); ctx.arc(Math.cos(a) * rx, Math.sin(a) * ry, size * (0.7 + 0.3 * Math.sin(i * 3.1)), 0, Math.PI * 2); ctx.fill();
   }
-  // тропинки
-  g.strokeStyle = 'rgba(120,100,70,.35)'; g.lineWidth = 40; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(140, 750); g.bezierCurveTo(600, 750, 800, 250, 1200, 230); g.bezierCurveTo(1600, 250, 1800, 750, WORLD.w - 140, 750); g.stroke();
-  g.beginPath(); g.moveTo(140, 750); g.bezierCurveTo(600, 750, 800, 1250, 1200, 1270); g.bezierCurveTo(1600, 1250, 1800, 750, WORLD.w - 140, 750); g.stroke();
-  g.beginPath(); g.moveTo(140, 750); g.lineTo(WORLD.w - 140, 750); g.stroke();
-  // базы (мертвятники)
-  SPAWNS.forEach((s, t) => {
-    g.fillStyle = t === 0 ? 'rgba(255,138,31,.12)' : 'rgba(63,160,255,.12)';
-    g.fillRect(t === 0 ? 0 : WORLD.w - 260, 540, 260, 440);
-    g.fillStyle = 'rgba(255,255,255,.25)'; g.font = 'bold 22px system-ui'; g.textAlign = 'center';
-    g.fillText(t === 0 ? 'БАЗА TGT' : 'БАЗА ПРОТИВНИКА', t === 0 ? 130 : WORLD.w - 130, 1010);
-  });
-})();
+}
+function drawSoldier(u) {
+  const f = F(u), team = u.team, pat = PAT[team];
+  const look = team === 0 ? f.look : { head: 'helmet' };
+  // ботинки (шаг)
+  const step = Math.sin(u.walk) * (Math.hypot(u.vx, u.vy) > 15 ? 5 : 0);
+  ctx.fillStyle = '#2a2418';
+  ctx.beginPath(); ctx.ellipse(-2 + step, 6, 4.5, 3, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-2 - step, -6, 4.5, 3, 0, 0, Math.PI * 2); ctx.fill();
+  // гилли на плечах
+  if ((team === 0 && f.ghillie) || u.camoT > 0) leafy(12, 9, 14, 5, u.idx);
+  // привод
+  const gunLen = f.range > 750 ? 30 : f.mag >= 100 ? 26 : 22;
+  ctx.fillStyle = '#1b1b1b'; ctx.fillRect(2, 1, gunLen, 4);
+  if (f.mag >= 100) { ctx.fillStyle = '#2b2b2b'; ctx.fillRect(9, 5, 8, 6); }
+  if (f.range > 750) { ctx.fillStyle = '#111'; ctx.fillRect(8, 0, 8, 6); }
+  if (f.silent) { ctx.fillStyle = '#333'; ctx.fillRect(gunLen - 2, 0.5, 8, 5); }
+  // торс в камуфляже
+  ctx.fillStyle = pat; ctx.beginPath(); ctx.ellipse(-1, 0, 8, 13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 1; ctx.stroke();
+  // плитник с подсумками
+  ctx.fillStyle = VEST[team]; ctx.fillRect(-6, -8, 11, 16);
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; for (let i = 0; i < 3; i++) ctx.fillRect(1, -6 + i * 4.5, 3.5, 3.5);
+  if (f.medic && team === 0) { ctx.fillStyle = '#e33'; ctx.fillRect(-6, -1, 5, 2); ctx.fillRect(-4.5, -2.5, 2, 5); }
+  if (look.antenna) { ctx.strokeStyle = '#111'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-5, -9); ctx.lineTo(-13, -14); ctx.stroke(); }
+  // руки к приводу
+  ctx.strokeStyle = pat; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, 10); ctx.lineTo(9, 5); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(16, 2); ctx.stroke();
+  ctx.lineCap = 'butt';
+  ctx.fillStyle = '#3b3828'; ctx.beginPath(); ctx.arc(9, 5, 2.5, 0, Math.PI * 2); ctx.arc(16, 2.5, 2.5, 0, Math.PI * 2); ctx.fill();
+  // повязки команды на плечах
+  ctx.strokeStyle = TEAM_COLORS[team]; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(-1, 0, 11.5, Math.PI * 1.25, Math.PI * 1.55); ctx.stroke();
+  ctx.beginPath(); ctx.arc(-1, 0, 11.5, Math.PI * 0.45, Math.PI * 0.75); ctx.stroke();
+  // голова
+  if (look.beard) { ctx.fillStyle = look.beard; ctx.beginPath(); ctx.arc(3, 0, 5.5, -0.9, 0.9); ctx.fill(); }
+  switch (look.head) {
+    case 'helmet':
+      ctx.fillStyle = pat; ctx.beginPath(); ctx.arc(0, 0, 7.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = '#222'; ctx.fillRect(4.5, -2, 3, 4); // крепление ПНВ
+      break;
+    case 'boonie':
+      ctx.fillStyle = pat; ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.stroke();
+      leafy(5, 7, 7, 2.5, 1);
+      break;
+    case 'cap':
+      ctx.fillStyle = '#6f6b4e'; ctx.beginPath(); ctx.arc(-0.5, 0, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#5c5940'; ctx.beginPath(); ctx.ellipse(6.5, 0, 4, 6, 0, -Math.PI / 2, Math.PI / 2); ctx.fill();
+      break;
+    case 'hood':
+      leafy(8, 6, 6, 4.5, 0.4);
+      ctx.fillStyle = '#4a5a2e'; ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill();
+      break;
+    default:
+      ctx.fillStyle = SKIN; ctx.beginPath(); ctx.arc(0.5, 0, 6.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = look.hair || '#4a3524'; ctx.beginPath(); ctx.arc(-0.5, 0, 6.5, Math.PI * 0.35, Math.PI * 1.65); ctx.fill();
+  }
+  if (look.glasses) { ctx.strokeStyle = look.glasses; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0.5, 0, 6.3, -0.8, 0.8); ctx.stroke(); }
+  if (look.goggles) { ctx.strokeStyle = '#3a4a3a'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(0, 0, 7.3, -0.9, 0.9); ctx.stroke(); }
+  if (look.mask) { ctx.fillStyle = '#3c4634'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 8, -0.7, 0.7); ctx.closePath(); ctx.fill(); }
+}
 
-function drawUnit(u, visibleToPlayer) {
+function drawUnit(u, seen) {
   const own = u.team === G.player.team;
-  if (u.state === 'out') return;
-  if (!own && !visibleToPlayer) return;
-  const c = CLASSES[u.cls];
+  if (u.state === 'out' || (!own && !seen)) return;
   ctx.save();
   ctx.translate(u.x, u.y);
-  const hidden = inBush(u);
-  ctx.globalAlpha = u.state === 'down' ? 0.65 : (own && hidden ? 0.55 : 1);
-  // тень
-  ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(3, 4, UNIT_R, UNIT_R * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = u.state === 'down' ? 0.6 : (own && concealed(u) ? 0.6 : 1);
+  ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(3, 4, 12, 14, 0, 0, Math.PI * 2); ctx.fill();
   ctx.rotate(u.angle);
-  // ствол
-  const gunLen = u.cls === 'sniper' ? 30 : u.cls === 'mg' ? 24 : 20;
-  ctx.fillStyle = '#1b1b1b'; ctx.fillRect(4, -2.5, gunLen, 5);
-  if (u.cls === 'mg') { ctx.fillStyle = '#333'; ctx.fillRect(6, 2, 9, 8); }
-  // тело
-  ctx.fillStyle = c.color; ctx.beginPath(); ctx.arc(0, 0, UNIT_R, 0, Math.PI * 2); ctx.fill();
-  // повязка команды
-  ctx.strokeStyle = TEAM_COLORS[u.team]; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.arc(0, 0, UNIT_R - 2, Math.PI * 0.6, Math.PI * 1.4); ctx.stroke();
-  // шлем
-  ctx.fillStyle = '#2f3524'; ctx.beginPath(); ctx.arc(-1, 0, 7.5, 0, Math.PI * 2); ctx.fill();
-  if (u.cls === 'medic') { ctx.fillStyle = '#e33'; ctx.fillRect(-3, -1, 6, 2); ctx.fillRect(-1, -3, 2, 6); }
+  ctx.scale(1.15, 1.15);
+  drawSoldier(u);
   ctx.restore();
 
+  ctx.textAlign = 'center';
   if (u.state === 'down') {
-    // поднятая рука + таймер
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px system-ui';
     ctx.fillText('✋ ХИТ', u.x, u.y - 22);
-    ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(u.x, u.y, UNIT_R + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (u.downT / DOWN_TIME)); ctx.stroke();
+    if (G.cfg.downTime > 0) {
+      ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(u.x, u.y, UNIT_R + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(u.downT / G.cfg.downTime, 0, 1)); ctx.stroke();
+    }
     if (u.reviveP > 0) {
       ctx.strokeStyle = '#7dff8a'; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.arc(u.x, u.y, UNIT_R + 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (u.reviveP / REVIVE_TIME)); ctx.stroke();
     }
-  } else {
-    ctx.font = '11px system-ui'; ctx.textAlign = 'center';
-    ctx.fillStyle = own ? '#fff' : TEAM_COLORS[u.team];
-    ctx.fillText(u.isPlayer ? '' : u.name, u.x, u.y - 22);
-    if (u.reloadT > 0) { ctx.fillStyle = '#ffd25a'; ctx.fillText('перезарядка', u.x, u.y + 28); }
-    if (u.buffT > 0) { ctx.strokeStyle = 'rgba(255,210,90,.7)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(u.x, u.y, UNIT_R + 4, 0, Math.PI * 2); ctx.stroke(); }
-    if (u.suppressT > 0 && !own) { ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.fillText('подавлен', u.x, u.y + 28); }
+    return;
+  }
+  ctx.font = '11px system-ui';
+  ctx.fillStyle = own ? '#fff' : TEAM_COLORS[u.team];
+  if (!u.isPlayer) ctx.fillText(u.name, u.x, u.y - 22);
+  if (u.reloadT > 0) { ctx.fillStyle = '#ffd25a'; ctx.fillText('перезарядка', u.x, u.y + 30); }
+  else if (u.suppressT > 0 && !own) { ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText('подавлен', u.x, u.y + 30); }
+  if (u.buffT > 0 || u.leadT > 0) {
+    ctx.strokeStyle = u.leadT > 0 ? 'rgba(125,255,138,.6)' : 'rgba(255,210,90,.7)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(u.x, u.y, UNIT_R + 5, 0, Math.PI * 2); ctx.stroke();
   }
 }
 
+function drawDecoy(d) {
+  ctx.save(); ctx.translate(d.x, d.y);
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(3, 4, 11, 12, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.rotate(d.angle);
+  ctx.fillStyle = PAT[d.team]; ctx.beginPath(); ctx.ellipse(-1, 0, 8, 13, 0, 0, Math.PI * 2); ctx.fill();
+  ['#e33', '#f80', '#fd0', '#3c3', '#39f', '#93f'].forEach((c, i) => {
+    const a = Math.PI * 0.5 + i / 5 * Math.PI;
+    ctx.fillStyle = c; ctx.beginPath(); ctx.arc(Math.cos(a) * 5.5, Math.sin(a) * 5.5, 3.5, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(1, 0, 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#e22'; ctx.beginPath(); ctx.arc(6, 0, 2, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------------
+//  Кадр
+// ---------------------------------------------------------------------
+function camAxis(target, world, view) {
+  return world + 200 <= view ? (world - view) / 2 : clamp(target, -100, world - view + 100);
+}
 function render() {
   const P = G.player;
-  // камера
   const w = toWorld(mouse.x, mouse.y);
-  const lookX = (w.x - P.x) * 0.25, lookY = (w.y - P.y) * 0.25;
-  const tx = clamp(P.x + lookX - VW / 2, -100, WORLD.w - VW + 100), ty = clamp(P.y + lookY - VH / 2, -100, WORLD.h - VH + 100);
+  const tx = camAxis(P.x + (w.x - P.x) * 0.25 - VW / 2, WORLD.w, VW);
+  const ty = camAxis(P.y + (w.y - P.y) * 0.25 - VH / 2, WORLD.h, VH);
   cam.x += (tx - cam.x) * 0.15; cam.y += (ty - cam.y) * 0.15;
   const shx = rand(-G.shake, G.shake), shy = rand(-G.shake, G.shake);
+  const seeAll = !G.cfg.fog;
+  const fogOn = !seeAll && P.state !== 'out';
+  const playerSees = e => seeAll || G.reveal[P.team] > 0 || (P.state === 'out' ? G.visible[P.team].has(e) : canSee(P, e));
 
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#0d100b'; ctx.fillRect(0, 0, VW, VH);
@@ -705,7 +755,7 @@ function render() {
   ctx.translate(-cam.x + shx, -cam.y + shy);
   ctx.drawImage(ground, 0, 0);
 
-  // точки захвата
+  // точки
   for (const f of G.flags) {
     ctx.fillStyle = f.owner === -1 ? 'rgba(255,255,255,.08)' : f.owner === 0 ? 'rgba(255,138,31,.15)' : 'rgba(63,160,255,.15)';
     ctx.beginPath(); ctx.arc(f.x, f.y, FLAG_R, 0, Math.PI * 2); ctx.fill();
@@ -716,15 +766,22 @@ function render() {
   }
 
   // препятствия
+  const cqb = MAP.theme === 'cqb';
   for (const o of OBST) {
-    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(o.x + 5, o.y + 6, o.w, o.h);
-    if (o.type === 'wall') { ctx.fillStyle = '#7a7466'; ctx.fillRect(o.x, o.y, o.w, o.h); ctx.strokeStyle = '#59544a'; ctx.lineWidth = 2; ctx.strokeRect(o.x + 1, o.y + 1, o.w - 2, o.h - 2); }
-    else { ctx.fillStyle = '#8a6a3c'; ctx.fillRect(o.x, o.y, o.w, o.h); ctx.strokeStyle = '#5e4524'; ctx.lineWidth = 3; ctx.strokeRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4); ctx.beginPath(); ctx.moveTo(o.x + 2, o.y + 2); ctx.lineTo(o.x + o.w - 2, o.y + o.h - 2); ctx.stroke(); }
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(o.x + 4, o.y + 5, o.w, o.h);
+    if (o.type === 'wall') {
+      ctx.fillStyle = cqb ? '#8d8a82' : '#7a7466'; ctx.fillRect(o.x, o.y, o.w, o.h);
+      ctx.strokeStyle = cqb ? '#5f5c55' : '#59544a'; ctx.lineWidth = 2; ctx.strokeRect(o.x + 1, o.y + 1, o.w - 2, o.h - 2);
+    } else {
+      ctx.fillStyle = '#8a6a3c'; ctx.fillRect(o.x, o.y, o.w, o.h);
+      ctx.strokeStyle = '#5e4524'; ctx.lineWidth = 3; ctx.strokeRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4);
+      ctx.beginPath(); ctx.moveTo(o.x + 2, o.y + 2); ctx.lineTo(o.x + o.w - 2, o.y + o.h - 2); ctx.stroke();
+    }
   }
 
-  // бойцы
-  const vis = G.visible[P.team];
-  for (const u of G.units) drawUnit(u, vis.has(u) || u.team === P.team);
+  // манекены и бойцы
+  for (const d of G.decoys) if (d.team === P.team || seeAll || (inViewCone(P, d.x, d.y) && lineClear(P.x, P.y, d.x, d.y))) drawDecoy(d);
+  for (const u of G.units) drawUnit(u, u.team === P.team || playerSees(u));
 
   // шары
   for (const b of G.bullets) {
@@ -733,7 +790,7 @@ function render() {
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(b.x, b.y, 2, 0, Math.PI * 2); ctx.fill();
   }
 
-  // кусты поверх
+  // кусты поверх бойцов
   for (const b of BUSHES) {
     const grd = ctx.createRadialGradient(b.x, b.y, 4, b.x, b.y, b.r);
     grd.addColorStop(0, 'rgba(40,80,30,.95)'); grd.addColorStop(1, 'rgba(30,62,24,.85)');
@@ -741,101 +798,120 @@ function render() {
     for (let i = 0; i <= 14; i++) { const a = i / 14 * Math.PI * 2, r = b.r * (0.88 + 0.12 * Math.sin(i * 2.7 + b.x)); ctx.lineTo(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r); }
     ctx.fill();
   }
-  // свои в кустах — контур поверх куста
-  for (const u of G.units) if (u.team === P.team && u.state === 'alive' && inBush(u)) {
+  for (const u of G.units) if (u.team === P.team && u.state === 'alive' && concealed(u)) {
     ctx.strokeStyle = u.isPlayer ? 'rgba(255,255,255,.7)' : 'rgba(255,138,31,.6)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(u.x, u.y, UNIT_R, 0, Math.PI * 2); ctx.stroke();
   }
 
-  // гранаты, дым
-  for (const g of G.grenades) { const k = g.t / g.life, h = Math.sin(k * Math.PI) * 30; ctx.fillStyle = '#ccc'; ctx.beginPath(); ctx.arc(g.x, g.y - h, 5, 0, Math.PI * 2); ctx.fill(); }
-  for (const s of G.smokes) {
-    for (let i = 0; i < 7; i++) {
-      const a = i / 7 * Math.PI * 2 + s.t * 0.3, rr = s.r * 0.45;
-      ctx.fillStyle = 'rgba(215,220,215,.33)'; ctx.beginPath(); ctx.arc(s.x + Math.cos(a) * rr, s.y + Math.sin(a) * rr, s.r * 0.6, 0, Math.PI * 2); ctx.fill();
-    }
+  // гранаты, дым, эффекты
+  for (const g of G.grenades) {
+    const k = g.t / g.life, h = Math.sin(k * Math.PI) * 30;
+    ctx.fillStyle = g.kind === 'smoke' ? '#ccc' : '#556b2f'; ctx.beginPath(); ctx.arc(g.x, g.y - h, 5, 0, Math.PI * 2); ctx.fill();
   }
-
-  // эффекты
+  for (const s of G.smokes) for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2 + s.t * 0.3, rr = s.r * 0.45;
+    ctx.fillStyle = 'rgba(215,220,215,.33)'; ctx.beginPath(); ctx.arc(s.x + Math.cos(a) * rr, s.y + Math.sin(a) * rr, s.r * 0.6, 0, Math.PI * 2); ctx.fill();
+  }
   for (const f of G.fx) {
     const k = f.t / f.life;
     if (f.kind === 'spark') { ctx.fillStyle = `rgba(255,240,200,${1 - k})`; ctx.fillRect(f.x - 1.5, f.y - 1.5, 3, 3); }
     else if (f.kind === 'ping') { ctx.strokeStyle = `rgba(255,138,31,${1 - k})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(f.x, f.y, k * 1400, 0, Math.PI * 2); ctx.stroke(); }
+    else if (f.kind === 'ring') { ctx.strokeStyle = `rgba(255,255,220,${1 - k})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, k * f.r, 0, Math.PI * 2); ctx.stroke(); }
   }
+  ctx.restore();
+
+  // туман: всё вне конуса взгляда затемнено, противников там не видно
+  if (fogOn) {
+    const poly = viewPolygon(P);
+    fctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    fctx.globalCompositeOperation = 'source-over';
+    fctx.clearRect(0, 0, VW, VH);
+    fctx.fillStyle = 'rgba(4,6,4,.72)'; fctx.fillRect(0, 0, VW, VH);
+    fctx.globalCompositeOperation = 'destination-out';
+    fctx.beginPath();
+    for (const [x, y] of poly) fctx.lineTo(x - cam.x + shx, y - cam.y + shy);
+    fctx.closePath(); fctx.fill();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(fogC, 0, 0);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  // поверх тумана: надписи «ХИТ!» (их слышно) и метки разведки
+  ctx.save();
+  ctx.translate(-cam.x + shx, -cam.y + shy);
   for (const t of G.texts) {
     const k = t.t / t.life;
     ctx.globalAlpha = 1 - k; ctx.fillStyle = t.color; ctx.font = 'bold 18px system-ui'; ctx.textAlign = 'center';
     ctx.fillText(t.text, t.x, t.y - k * 25); ctx.globalAlpha = 1;
   }
-  // разведка — маркеры над врагами
   if (G.reveal[P.team] > 0) for (const u of G.units) if (u.team !== P.team && u.state === 'alive') {
     ctx.strokeStyle = 'rgba(255,60,60,.9)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(u.x - 8, u.y - 36); ctx.lineTo(u.x + 8, u.y - 36); ctx.lineTo(u.x, u.y - 28); ctx.closePath(); ctx.stroke();
-  }
-  // прицел-линия игрока
-  if (P.state === 'alive') {
-    const c = CLASSES[P.cls];
-    ctx.strokeStyle = 'rgba(255,255,255,.08)'; ctx.lineWidth = 1; ctx.setLineDash([4, 6]);
-    ctx.beginPath(); ctx.moveTo(P.x, P.y); ctx.lineTo(P.x + Math.cos(P.angle) * c.range, P.y + Math.sin(P.angle) * c.range); ctx.stroke(); ctx.setLineDash([]);
   }
   ctx.restore();
 
   drawHUD();
 }
 
+function roundRect(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
+
 function drawHUD() {
-  const P = G.player, c = CLASSES[P.cls];
+  const P = G.player, f = F(P);
   ctx.textBaseline = 'alphabetic';
-  // счёт
   const cx = VW / 2;
+  // счёт
   ctx.fillStyle = 'rgba(10,12,8,.75)'; roundRect(cx - 190, 10, 380, 58, 8); ctx.fill();
   ctx.font = 'bold 26px system-ui'; ctx.textAlign = 'right'; ctx.fillStyle = TEAM_COLORS[0]; ctx.fillText(`TGT ${G.score[0]}`, cx - 60, 46);
   ctx.textAlign = 'left'; ctx.fillStyle = TEAM_COLORS[1]; ctx.fillText(`${G.score[1]} ПРОТ`, cx + 60, 46);
   ctx.textAlign = 'center'; ctx.fillStyle = '#ddd'; ctx.font = '14px system-ui';
-  const t = Math.max(0, G.time); ctx.fillText(`${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`, cx, 30);
-  G.flags.forEach((f, i) => {
-    const x = cx - 24 + i * 24;
-    ctx.fillStyle = f.owner === -1 ? '#666' : TEAM_COLORS[f.owner]; ctx.fillRect(x - 9, 40, 18, 18);
-    ctx.fillStyle = '#111'; ctx.font = 'bold 12px system-ui'; ctx.fillText(f.name, x, 54);
+  const t = Math.max(0, G.time);
+  ctx.fillText(t === Infinity ? '∞' : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`, cx, 30);
+  G.flags.forEach((fl, i) => {
+    const x = cx + (i - (G.flags.length - 1) / 2) * 24;
+    ctx.fillStyle = fl.owner === -1 ? '#666' : TEAM_COLORS[fl.owner]; ctx.fillRect(x - 9, 40, 18, 18);
+    ctx.fillStyle = '#111'; ctx.font = 'bold 12px system-ui'; ctx.fillText(fl.name, x, 54);
   });
-  ctx.fillStyle = '#9aa18c'; ctx.font = '11px system-ui'; ctx.fillText(`до ${WIN_SCORE} очков`, cx, 82);
+  ctx.fillStyle = '#9aa18c'; ctx.font = '11px system-ui';
+  ctx.fillText(G.cfg.mode === 'milsim' ? `${G.mode.name}: бойцов в строю` : `${G.mode.name} · до ${G.cfg.target} ${G.mode.unit}`, cx, 82);
 
   // панель бойца
   const y0 = VH - 92;
-  ctx.fillStyle = 'rgba(10,12,8,.8)'; roundRect(12, y0, 330, 80, 8); ctx.fill();
+  ctx.fillStyle = 'rgba(10,12,8,.8)'; roundRect(12, y0, 360, 80, 8); ctx.fill();
   ctx.textAlign = 'left'; ctx.fillStyle = TEAM_COLORS[0]; ctx.font = 'bold 18px system-ui';
-  ctx.fillText(`${P.name} · ${c.role}`, 24, y0 + 24);
-  ctx.fillStyle = '#9aa18c'; ctx.font = '12px system-ui'; ctx.fillText(c.weapon, 24, y0 + 42);
+  ctx.fillText(`${P.name} · ${f.role}`, 24, y0 + 24);
+  ctx.fillStyle = '#9aa18c'; ctx.font = '12px system-ui'; ctx.fillText(f.weapon, 24, y0 + 42);
   ctx.fillStyle = '#fff'; ctx.font = 'bold 26px system-ui';
-  ctx.fillText(P.reloadT > 0 ? '...' : `${P.ammo}`, 24, y0 + 72);
-  ctx.font = '14px system-ui'; ctx.fillStyle = '#9aa18c'; ctx.fillText(`/ ${c.mag}`, 24 + ctx.measureText(P.reloadT > 0 ? '....' : `${P.ammo}`).width * 1.9, y0 + 72);
-  // способность
-  const ax = 190, ay = y0 + 50, ready = P.abilityCD <= 0;
-  ctx.fillStyle = ready ? TEAM_COLORS[0] : '#3a3f33'; roundRect(ax, ay, 140, 24, 5); ctx.fill();
-  if (!ready) { ctx.fillStyle = 'rgba(255,138,31,.5)'; roundRect(ax, ay, 140 * (1 - P.abilityCD / c.cd), 24, 5); ctx.fill(); }
+  const ammoTxt = P.reloadT > 0 ? '…' : `${P.ammo}`;
+  ctx.fillText(ammoTxt, 24, y0 + 72);
+  const aw = ctx.measureText(ammoTxt).width;
+  ctx.font = '14px system-ui'; ctx.fillStyle = '#9aa18c'; ctx.fillText(`/ ${f.mag}`, 30 + aw, y0 + 72);
+  const ax = 205, ay = y0 + 50, ready = P.abilityCD <= 0;
+  ctx.fillStyle = ready ? TEAM_COLORS[0] : '#3a3f33'; roundRect(ax, ay, 155, 24, 5); ctx.fill();
+  if (!ready) { ctx.fillStyle = 'rgba(255,138,31,.5)'; roundRect(ax, ay, 155 * (1 - P.abilityCD / f.cd), 24, 5); ctx.fill(); }
   ctx.fillStyle = ready ? '#111' : '#ddd'; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center';
-  ctx.fillText(`[Q] ${c.ability}${ready ? '' : ' ' + P.abilityCD.toFixed(0)}`, ax + 70, ay + 17);
+  ctx.fillText(`[Q] ${f.ability}${ready ? '' : ' ' + Math.ceil(P.abilityCD)}`, ax + 77, ay + 17);
+  if (P.camoT > 0) { ctx.fillStyle = '#9fd27a'; ctx.font = '12px system-ui'; ctx.fillText(`маскировка ${P.camoT.toFixed(0)} с`, ax + 77, ay - 6); }
 
   // команда
   ctx.textAlign = 'left';
   G.units.filter(u => u.team === 0).forEach((u, i) => {
     const y = 110 + i * 22;
-    ctx.fillStyle = 'rgba(10,12,8,.6)'; ctx.fillRect(12, y - 15, 180, 20);
+    ctx.fillStyle = 'rgba(10,12,8,.6)'; ctx.fillRect(12, y - 15, 220, 20);
     ctx.fillStyle = u.state === 'alive' ? '#7dff8a' : u.state === 'down' ? '#ffd25a' : '#ff5b5b';
     ctx.beginPath(); ctx.arc(24, y - 5, 5, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#ddd'; ctx.font = '12px system-ui';
-    const st = u.state === 'alive' ? '' : u.state === 'down' ? ` ✋ ${u.downT.toFixed(0)}с` : ' мертвятник';
-    ctx.fillText(`${u.name} (${CLASSES[u.cls].role})${st}`, 34, y);
+    const st = u.state === 'alive' ? '' : u.state === 'down' ? ` ✋ ${Math.ceil(u.downT)}с` : u.outT === Infinity ? ' выбыл' : ' мертвятник';
+    ctx.fillText(`${u.name} (${F(u).role})${st}`, 34, y);
   });
 
   // лента событий
   ctx.textAlign = 'right'; ctx.font = '13px system-ui';
-  G.feed.forEach((f, i) => { ctx.globalAlpha = Math.min(1, f.t); ctx.fillStyle = f.color; ctx.fillText(f.text, VW - 16, 210 + i * 18); });
+  const feedY = 40 + 200 * WORLD.h / WORLD.w;
+  G.feed.forEach((fd, i) => { ctx.globalAlpha = Math.min(1, fd.t); ctx.fillStyle = fd.color; ctx.fillText(fd.text, VW - 16, feedY + i * 18); });
   ctx.globalAlpha = 1;
 
   drawMinimap();
 
-  // состояние игрока
   ctx.textAlign = 'center';
   if (P.state === 'down') {
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, VH / 2 - 50, VW, 90);
@@ -843,20 +919,22 @@ function drawHUD() {
     ctx.font = '16px system-ui'; ctx.fillText(`Ждите медика: ${P.downT.toFixed(1)} с · [Пробел] — уйти в мертвятник`, VW / 2, VH / 2 + 20);
   } else if (P.state === 'out') {
     ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillRect(0, VH / 2 - 40, VW, 70);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui'; ctx.fillText(`Мертвятник… выход через ${P.outT.toFixed(1)} с`, VW / 2, VH / 2);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui';
+    ctx.fillText(P.outT === Infinity ? 'Вы выбыли. Команда продолжает бой…' : `Мертвятник… выход через ${P.outT.toFixed(1)} с`, VW / 2, VH / 2);
   }
   if (G.reveal[0] > 0) { ctx.fillStyle = TEAM_COLORS[0]; ctx.font = 'bold 14px system-ui'; ctx.fillText(`РАЗВЕДКА: противник отмечен (${G.reveal[0].toFixed(0)} с)`, VW / 2, 104); }
   if (G.paused) {
     ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, VW, VH);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 36px system-ui'; ctx.fillText('ПАУЗА', VW / 2, VH / 2); ctx.font = '16px system-ui'; ctx.fillText('Esc — продолжить', VW / 2, VH / 2 + 30);
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 36px system-ui'; ctx.fillText('ПАУЗА', VW / 2, VH / 2);
+    ctx.font = '16px system-ui'; ctx.fillText('Esc — продолжить', VW / 2, VH / 2 + 30);
   }
 }
 
 function drawMinimap() {
   const mw = 200, mh = mw * WORLD.h / WORLD.w, x0 = VW - mw - 14, y0 = 14, s = mw / WORLD.w;
   ctx.fillStyle = 'rgba(10,12,8,.75)'; ctx.fillRect(x0 - 4, y0 - 4, mw + 8, mh + 8);
-  ctx.fillStyle = '#34402a'; ctx.fillRect(x0, y0, mw, mh);
-  ctx.fillStyle = '#888'; for (const o of OBST) ctx.fillRect(x0 + o.x * s, y0 + o.y * s, Math.max(1, o.w * s), Math.max(1, o.h * s));
+  ctx.fillStyle = MAP.theme === 'cqb' ? '#4a4a46' : '#34402a'; ctx.fillRect(x0, y0, mw, mh);
+  ctx.fillStyle = '#999'; for (const o of OBST) ctx.fillRect(x0 + o.x * s, y0 + o.y * s, Math.max(1, o.w * s), Math.max(1, o.h * s));
   ctx.fillStyle = '#1f3d18'; for (const b of BUSHES) { ctx.beginPath(); ctx.arc(x0 + b.x * s, y0 + b.y * s, b.r * s, 0, Math.PI * 2); ctx.fill(); }
   for (const f of G.flags) { ctx.strokeStyle = f.owner === -1 ? '#bbb' : TEAM_COLORS[f.owner]; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x0 + f.x * s, y0 + f.y * s, FLAG_R * s, 0, Math.PI * 2); ctx.stroke(); }
   for (const u of G.units) {
@@ -867,28 +945,48 @@ function drawMinimap() {
   }
   ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 1; ctx.strokeRect(x0 + cam.x * s, y0 + cam.y * s, VW * s, VH * s);
 }
-function roundRect(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); }
 
 // ---------------------------------------------------------------------
-//  Меню и цикл
+//  Меню: настройки матча и выбор бойца
 // ---------------------------------------------------------------------
-const cardsEl = document.getElementById('cards');
-CLASS_ORDER.forEach(k => {
-  const c = CLASSES[k];
-  const el = document.createElement('div');
-  el.className = 'card';
-  el.innerHTML = `<div class="role">${c.role}</div><h3>«${c.callsign}»</h3><div class="w">${c.weapon}</div>
-    <div class="ab"><b>Q · ${c.ability}:</b> ${c.abilityDesc}</div>
-    <div class="ab"><b>Пассивно:</b> ${c.passive}</div>
-    <div class="stats">Скорость ${c.speed} · Дальность ${c.range} · Магазин ${c.mag}</div>`;
-  el.onclick = () => { newGame(k); document.getElementById('menu').classList.add('hidden'); sfx('ability', 0.08); };
-  cardsEl.appendChild(el);
-});
-document.getElementById('again').onclick = () => {
-  document.getElementById('end').classList.add('hidden');
-  document.getElementById('menu').classList.remove('hidden');
-  G = null;
-};
+function buildMenu() {
+  const settingsEl = document.getElementById('settings');
+  const descEl = document.getElementById('modeDesc');
+  const showDesc = () => { descEl.textContent = `${MODES[SETTINGS.mode].desc} ${MAPS[SETTINGS.map].name}: ${MAPS[SETTINGS.map].desc}`; };
+  for (const [key, [label, opts]] of Object.entries(SETTING_FIELDS)) {
+    const wrap = document.createElement('label');
+    const span = document.createElement('span'); span.textContent = label; wrap.appendChild(span);
+    const sel = document.createElement('select');
+    for (const [v, text] of opts) {
+      const o = document.createElement('option');
+      o.value = String(v); o.textContent = text; o.selected = SETTINGS[key] === v;
+      sel.appendChild(o);
+    }
+    sel.onchange = () => { SETTINGS[key] = opts.find(([v]) => String(v) === sel.value)[0]; saveSettings(); showDesc(); };
+    wrap.appendChild(sel);
+    settingsEl.appendChild(wrap);
+  }
+  showDesc();
+
+  const cardsEl = document.getElementById('cards');
+  FIGHTER_ORDER.forEach(id => {
+    const f = FIGHTERS[id];
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `<img class="portrait" src="assets/portraits/${id}.png" alt="" onerror="this.remove()">
+      <div class="role">${f.role}</div><h3>«${f.callsign}»</h3><div class="w">${f.weapon}</div>
+      <div class="ab"><b>Q · ${f.ability}:</b> ${f.abilityDesc}</div>
+      <div class="ab"><b>Пассивно:</b> ${f.passive}</div>`;
+    el.onclick = () => { newGame(id); document.getElementById('menu').classList.add('hidden'); sfx('ability', 0.08); };
+    cardsEl.appendChild(el);
+  });
+  document.getElementById('again').onclick = () => {
+    document.getElementById('end').classList.add('hidden');
+    document.getElementById('menu').classList.remove('hidden');
+    G = null;
+  };
+}
+buildMenu();
 
 let last = performance.now();
 function loop(now) {
@@ -899,5 +997,5 @@ function loop(now) {
 }
 requestAnimationFrame(loop);
 
-// для отладки/тестов
-window.__tgt = { get G() { return G; }, newGame, update, CLASSES };
+// для отладки и автотестов
+window.__tgt = { get G() { return G; }, newGame, update, render, SETTINGS };
