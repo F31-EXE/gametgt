@@ -14,6 +14,7 @@ const F = u => FIGHTERS[u.fid];
 // ---------------------------------------------------------------------
 let actx = null;
 function sfx(type, vol = 0.15) {
+  if (G && G.demo) return;
   try {
     if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
     const t = actx.currentTime;
@@ -55,8 +56,9 @@ function makeUnit(team, fid, name, isPlayer, idx, n) {
   };
 }
 
-function newGame(playerFid) {
+function newGame(playerFid, demo = false) {
   const cfg = { ...SETTINGS };
+  if (demo) Object.assign(cfg, { mode: 'points', fog: 0, matchTime: 0, teamSize: 5, winScore: 100000, downTime: 6, respawnTime: 3, friendlyFire: 0 });
   const mode = MODES[cfg.mode] || MODES.points;
   cfg.target = cfg.winScore || mode.defScore;
   loadMap(cfg.map);
@@ -73,6 +75,13 @@ function newGame(playerFid) {
     paused: false, over: false, shake: 0,
   };
   if (cfg.mode === 'milsim') G.score = [n, n];
+  if (demo) { G.demo = true; G.player.isPlayer = false; }
+}
+function startDemo() {
+  newGame(FIGHTER_ORDER[Math.random() * FIGHTER_ORDER.length | 0], true);
+  const f = G.flags[1] || { x: WORLD.w / 2, y: WORLD.h / 2 };
+  cam.x = f.x - VW / 2; cam.y = f.y - VH / 2;
+  for (let i = 0; i < 60 * 12; i++) update(1 / 60); // промотаем начало, чтобы сразу был бой
 }
 
 // ---------------------------------------------------------------------
@@ -86,7 +95,7 @@ let VW = 0, VH = 0, DPR = 1;
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   VW = window.innerWidth; VH = window.innerHeight;
-  canvas.width = fogC.width = VW * DPR; canvas.height = fogC.height = VH * DPR;
+  canvas.width = VW * DPR; canvas.height = VH * DPR;
   canvas.style.width = VW + 'px'; canvas.style.height = VH + 'px';
 }
 window.addEventListener('resize', resize); resize();
@@ -104,7 +113,7 @@ const keys = {};
 const mouse = { x: 0, y: 0, down: false };
 window.addEventListener('keydown', e => {
   keys[e.code] = true;
-  if (!G || G.over) return;
+  if (!G || G.over || G.demo) return;
   if (e.code === 'Escape') G.paused = !G.paused;
   if (e.code === 'KeyR') startReload(G.player);
   if (e.code === 'KeyQ') useAbility(G.player, toWorld(mouse.x, mouse.y));
@@ -117,7 +126,9 @@ window.addEventListener('mouseup', e => { if (e.button === 0) mouse.down = false
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 
 const cam = { x: 0, y: 0 };
-function toWorld(sx, sy) { return { x: sx + cam.x, y: sy + cam.y }; }
+// приближение камеры: в здании ближе, в лесу дальше
+let ZOOM = 1.3;
+function toWorld(sx, sy) { return { x: sx / ZOOM + cam.x, y: sy / ZOOM + cam.y }; }
 
 // ---------------------------------------------------------------------
 //  Видимость: конус взгляда, стены, дым, кусты
@@ -206,6 +217,8 @@ function tryFire(u) {
     b.px = u.x; b.py = u.y;
     b.suppress = u.kit === 'suppress' && u.buffT > 0;
   }
+  if (!f.silent) G.fx.push({ kind: 'flash', x: mx, y: my, a: u.angle, t: 0, life: 0.06, big: (f.pellets || 1) > 1 || f.rof > 0.3 });
+  G.fx.push({ kind: 'puff', x: mx, y: my, vx: Math.cos(u.angle) * 40, vy: Math.sin(u.angle) * 40, t: 0, life: 0.35, r: 4 });
   u.revealT = f.silent ? 0.12 : 1.2; // вспышка и звук выдают позицию, глушитель почти нет
   u.camoT = 0;                       // выстрел снимает маскировку «Живой куст»
   if (u.ammo <= 0) startReload(u);
@@ -229,6 +242,7 @@ function useAbility(u, aimPt) {
       let mx = u.vx, my = u.vy;
       if (Math.hypot(mx, my) < 10) { mx = Math.cos(u.angle); my = Math.sin(u.angle); }
       u.dashDir = Math.atan2(my, mx); u.dashT = 0.2; u.buffT = 3;
+      for (let i = 0; i < 12; i++) G.fx.push({ kind: 'puff', x: u.x + rand(-8, 8), y: u.y + rand(-8, 8), vx: -Math.cos(u.dashDir) * rand(40, 120) + rand(-30, 30), vy: -Math.sin(u.dashDir) * rand(40, 120) + rand(-30, 30), t: 0, life: rand(0.4, 0.7), r: rand(5, 9) });
       break;
     }
     case 'recon':
@@ -282,7 +296,10 @@ function hitUnit(victim, shooter) {
   if (!friendly) { shooter.hits++; if (G.cfg.mode !== 'milsim') G.score[shooter.team] += G.mode.hitScore; }
   G.texts.push({ x: victim.x, y: victim.y - 26, text: friendly ? 'ХИТ (свой)!' : 'ХИТ!', t: 0, life: 1.3, color: '#fff' });
   addFeed(`${shooter.name} ⟶ ${victim.name}${friendly ? ' (по своим)' : ''}`, friendly ? '#ff5b5b' : TEAM_COLORS[shooter.team]);
-  for (let i = 0; i < 10; i++) G.fx.push({ kind: 'spark', x: victim.x, y: victim.y, vx: rand(-120, 120), vy: rand(-120, 120), t: 0, life: 0.4 });
+  for (let i = 0; i < 14; i++) G.fx.push({ kind: 'spark', x: victim.x, y: victim.y, vx: rand(-160, 160), vy: rand(-160, 160), t: 0, life: rand(0.3, 0.5) });
+  G.fx.push({ kind: 'ring', x: victim.x, y: victim.y, t: 0, life: 0.4, r: 40 });
+  victim.flashT = 0.25;
+  if (shooter.isPlayer) G.hitMark = 0.25;
   if (victim.isPlayer) { G.shake = 8; sfx('hit', 0.2); }
   else if (shooter.isPlayer) sfx('hit', 0.12);
   if (G.cfg.downTime <= 0) goOut(victim);
@@ -465,7 +482,7 @@ function updateAI(u, dt) {
 // ---------------------------------------------------------------------
 //  Обновление мира
 // ---------------------------------------------------------------------
-const TIMERS = ['buffT', 'dashT', 'revealT', 'suppressT', 'camoT', 'leadT', 'alertT'];
+const TIMERS = ['buffT', 'dashT', 'revealT', 'suppressT', 'camoT', 'leadT', 'alertT', 'flashT'];
 function update(dt) {
   if (G.paused || G.over) return;
   G.time -= dt;
@@ -520,11 +537,12 @@ function update(dt) {
     const sx = b.vx * dt, sy = b.vy * dt;
     b.x += sx; b.y += sy; b.travel += Math.hypot(sx, sy);
     if (b.travel > b.range * 0.7) { b.vx *= 1 - dt * 2.5; b.vy *= 1 - dt * 2.5; } // хоп-ап «выдыхается»
-    if (b.travel > b.range || Math.hypot(b.vx, b.vy) < 120) { b.dead = true; continue; }
+    if (b.travel > b.range || Math.hypot(b.vx, b.vy) < 120) { b.dead = true; if (Math.random() < 0.6) bbDecal(b.x, b.y); continue; }
     if (b.x < 0 || b.y < 0 || b.x > WORLD.w || b.y > WORLD.h) { b.dead = true; continue; }
     if (OBST.some(o => segRect(b.px, b.py, b.x, b.y, o))) {
       b.dead = true;
-      G.fx.push({ kind: 'spark', x: b.px, y: b.py, vx: rand(-60, 60), vy: rand(-60, 60), t: 0, life: 0.2 });
+      G.fx.push({ kind: 'spark', x: b.px, y: b.py, vx: rand(-80, 80), vy: rand(-80, 80), t: 0, life: 0.2 });
+      if (Math.random() < 0.5) bbDecal(b.px - b.vx * 0.02, b.py - b.vy * 0.02);
       continue;
     }
     for (const dc of G.decoys) {
@@ -551,8 +569,10 @@ function update(dt) {
     g.x = g.sx + (g.tx - g.sx) * k; g.y = g.sy + (g.ty - g.sy) * k;
     if (k < 1) continue;
     g.dead = true;
-    if (g.kind === 'smoke') G.smokes.push({ x: g.tx, y: g.ty, r: 0, t: 0, life: 8 });
+    if (g.kind === 'smoke') G.smokes.push({ x: g.tx, y: g.ty, r: 0, t: 0, life: 8, puffs: Array.from({ length: 16 }, () => ({ a: rand(0, 6.28), d: rand(0, 1), s: rand(0.5, 1), sp: rand(-0.4, 0.4) })) });
     else {
+      scorchDecal(g.tx, g.ty, 40);
+      G.shake = Math.max(G.shake, dist(g, G.player) < 400 ? 5 : 0);
       for (let i = 0; i < 30; i++) spawnBB(g.owner, g.tx, g.ty, i / 30 * Math.PI * 2 + rand(-0.05, 0.05), rand(330, 420), rand(140, 190));
       G.fx.push({ kind: 'ring', x: g.tx, y: g.ty, t: 0, life: 0.35, r: 60 });
       if (dist(g, G.player) < 700) sfx('boom', 0.15);
@@ -578,8 +598,21 @@ function update(dt) {
   G.scoreAcc += dt;
   while (G.scoreAcc >= 1) { G.scoreAcc -= 1; for (const f of G.flags) if (f.owner >= 0) G.score[f.owner]++; }
 
+  // кусты шуршат, кроны над своими бойцами становятся прозрачными
+  for (const b of BUSHES) {
+    b.rustle = Math.max(0, b.rustle - dt * 2);
+    for (const u of alive) if (Math.hypot(u.vx, u.vy) > 30 && (u.x - b.x) ** 2 + (u.y - b.y) ** 2 < b.r * b.r) b.rustle = 1;
+  }
+  for (const t of TREES) {
+    const near = G.units.some(u => u.team === G.player.team && u.state !== 'out' && (u.isPlayer || G.demo) && Math.hypot(u.x - t.x, u.y - t.y) < t.r + 20);
+    t.alpha += ((near ? 0.3 : 1) - t.alpha) * Math.min(1, dt * 6);
+  }
+  G.hitMark = Math.max(0, (G.hitMark || 0) - dt);
+  G.clock = (G.clock || 0) + dt;
+  updateAmbient(dt);
+
   // эффекты
-  for (const f of G.fx) { f.t += dt; if (f.vx) { f.x += f.vx * dt; f.y += f.vy * dt; } }
+  for (const f of G.fx) { f.t += dt; if (f.vx) { f.x += f.vx * dt; f.y += f.vy * dt; if (f.kind === 'puff') { f.vx *= 1 - dt * 3; f.vy *= 1 - dt * 3; } } }
   G.fx = G.fx.filter(f => f.t < f.life);
   for (const t of G.texts) t.t += dt;
   G.texts = G.texts.filter(t => t.t < t.life);
@@ -595,6 +628,7 @@ function update(dt) {
 }
 
 function endGame() {
+  if (G.demo) { G = null; return; }
   G.over = true;
   const win = G.score[0] > G.score[1] ? 0 : G.score[1] > G.score[0] ? 1 : -1;
   document.getElementById('endTitle').textContent = win === 0 ? 'Победа TGT!' : win === 1 ? 'Поражение' : 'Ничья';
@@ -687,10 +721,18 @@ function drawUnit(u, seen) {
   ctx.save();
   ctx.translate(u.x, u.y);
   ctx.globalAlpha = u.state === 'down' ? 0.6 : (own && concealed(u) ? 0.6 : 1);
-  ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(3, 4, 12, 14, 0, 0, Math.PI * 2); ctx.fill();
+  const sh = ctx.createRadialGradient(5, 7, 2, 5, 7, 20);
+  sh.addColorStop(0, 'rgba(0,0,0,.45)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(5, 7, 20, 0, Math.PI * 2); ctx.fill();
   ctx.rotate(u.angle);
-  ctx.scale(1.15, 1.15);
+  ctx.scale(1.25, 1.25);
   drawSoldier(u);
+  ctx.rotate(-u.angle);
+  // объём: свет сверху-слева, тень снизу-справа
+  const lg = ctx.createLinearGradient(-12, -12, 12, 12);
+  lg.addColorStop(0, 'rgba(255,245,220,.16)'); lg.addColorStop(0.5, 'rgba(0,0,0,0)'); lg.addColorStop(1, 'rgba(0,0,0,.22)');
+  ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
+  if (u.flashT > 0) { ctx.fillStyle = `rgba(255,255,255,${u.flashT * 2.4})`; ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill(); }
   ctx.restore();
 
   ctx.textAlign = 'center';
@@ -738,119 +780,320 @@ function drawDecoy(d) {
 function camAxis(target, world, view) {
   return world + 200 <= view ? (world - view) / 2 : clamp(target, -100, world - view + 100);
 }
+
+// --- псевдо-3D: точка на высоте h «отклоняется» от центра экрана ---
+const CAM_H = 720;
+let camCX = 0, camCY = 0;
+function proj(x, y, h) { const k = h / CAM_H; return [x + (x - camCX) * k, y + (y - camCY) * k]; }
+const BLOCK_COL = {
+  forest: { top: '#bdb6a2', side: ['#57524a', '#45413a', '#6a645a', '#3d3a34'], edge: '#ddd6c2' },
+  cqb:    { top: '#cfcbc1', side: ['#5d5a54', '#4a4843', '#6e6b64', '#42403b'], edge: '#efebe0' },
+};
+function drawBlock(o) {
+  const h = heightOf(o); if (!h) return;
+  const base = [[o.x, o.y], [o.x + o.w, o.y], [o.x + o.w, o.y + o.h], [o.x, o.y + o.h]];
+  const top = base.map(([x, y]) => proj(x, y, h));
+  const crate = o.type === 'crate';
+  const pal = crate ? { top: '#a8814a', side: ['#5e4428', '#4c371f', '#6e5131', '#45321c'], edge: '#c79c66' } : BLOCK_COL[MAP.theme];
+  // боковые грани, обращённые к камере; освещённость — по направлению нормали
+  const normals = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4, [nx, ny] = normals[i];
+    const mx = (base[i][0] + base[j][0]) / 2, my = (base[i][1] + base[j][1]) / 2;
+    if (nx * (camCX - mx) + ny * (camCY - my) >= 0) continue;
+    // грань темнее у земли (затенение)
+    const gr = ctx.createLinearGradient(mx, my, (top[i][0] + top[j][0]) / 2, (top[i][1] + top[j][1]) / 2);
+    gr.addColorStop(0, 'rgba(0,0,0,.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.beginPath(); ctx.moveTo(...base[i]); ctx.lineTo(...base[j]); ctx.lineTo(...top[j]); ctx.lineTo(...top[i]); ctx.closePath();
+    ctx.fillStyle = pal.side[i]; ctx.fill();
+    ctx.fillStyle = gr; ctx.fill();
+    if (crate) { // доски
+      ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 1;
+      for (let k = 1; k < 3; k++) { const t = k / 3; ctx.beginPath(); ctx.moveTo(base[i][0] + (top[i][0] - base[i][0]) * t, base[i][1] + (top[i][1] - base[i][1]) * t); ctx.lineTo(base[j][0] + (top[j][0] - base[j][0]) * t, base[j][1] + (top[j][1] - base[j][1]) * t); ctx.stroke(); }
+    }
+  }
+  // крышка
+  ctx.fillStyle = pal.top;
+  ctx.beginPath(); top.forEach(p => ctx.lineTo(...p)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 1; ctx.stroke();
+  const [tx, ty] = top[0], tw = top[2][0] - tx, th = top[2][1] - ty;
+  if (crate) {
+    ctx.strokeStyle = '#5e4524'; ctx.lineWidth = 2.5; ctx.strokeRect(tx + 2, ty + 2, tw - 4, th - 4);
+    ctx.beginPath(); ctx.moveTo(tx + 3, ty + 3); ctx.lineTo(tx + tw - 3, ty + th - 3); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,.15)'; ctx.lineWidth = 1;
+    for (let k = 1; k < 4; k++) { ctx.beginPath(); ctx.moveTo(tx, ty + th * k / 4); ctx.lineTo(tx + tw, ty + th * k / 4); ctx.stroke(); }
+  } else {
+    // кромка-блик и лёгкая фактура бетона
+    ctx.strokeStyle = pal.edge; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(tx, ty + th); ctx.lineTo(tx, ty); ctx.lineTo(tx + tw, ty); ctx.stroke();
+    ctx.strokeStyle = 'rgba(0,0,0,.25)';
+    ctx.beginPath(); ctx.moveTo(tx + tw, ty); ctx.lineTo(tx + tw, ty + th); ctx.lineTo(tx, ty + th); ctx.stroke();
+  }
+}
+function drawSmoke(s) {
+  const fade = s.t > s.life - 1.5 ? Math.max(0, (s.life - s.t) / 1.5) : 1;
+  for (const p of s.puffs) {
+    const a = p.a + s.t * p.sp, d = p.d * s.r * 0.75;
+    const x = s.x + Math.cos(a) * d + s.t * 6, y = s.y + Math.sin(a) * d - s.t * 3, r = s.r * (0.45 + 0.35 * p.s);
+    const gr = ctx.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, `rgba(222,226,222,${0.42 * fade})`); gr.addColorStop(0.6, `rgba(205,210,205,${0.25 * fade})`); gr.addColorStop(1, 'rgba(200,205,200,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// --- атмосфера: листья в лесу, пыль в здании ---
+function updateAmbient(dt) {
+  G.amb = G.amb || [];
+  const want = MAP.theme === 'forest' ? 26 : 40;
+  while (G.amb.length < want) G.amb.push({ x: rand(0, VW), y: rand(-VH, VH), s: rand(0.5, 1.2), ph: rand(0, 6) });
+  for (const p of G.amb) {
+    if (MAP.theme === 'forest') { p.x += (18 + Math.sin(G.clock + p.ph) * 20) * dt * p.s; p.y += 28 * dt * p.s; }
+    else { p.x += Math.sin(G.clock * 0.3 + p.ph) * 6 * dt; p.y += Math.cos(G.clock * 0.2 + p.ph) * 5 * dt; }
+    if (p.y > VH + 10) { p.y = -10; p.x = rand(0, VW); }
+    if (p.x > VW + 10) p.x = -10;
+  }
+}
+function drawAmbient() {
+  for (const p of G.amb || []) {
+    if (MAP.theme === 'forest') {
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(G.clock * 2 * p.s + p.ph);
+      ctx.fillStyle = `rgba(${150 + p.s * 50 | 0},${110 + p.s * 30 | 0},40,.75)`;
+      ctx.beginPath(); ctx.ellipse(0, 0, 4 * p.s, 2 * p.s, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    } else {
+      ctx.fillStyle = `rgba(255,245,220,${0.12 + 0.1 * Math.sin(G.clock + p.ph)})`;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 1.2 * p.s, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+// --- пост-обработка: виньетка и зерно (готовим один раз) ---
+let vignette = null, vigKey = '';
+const grain = document.createElement('canvas');
+(function makeGrain() {
+  grain.width = grain.height = 160;
+  const g = grain.getContext('2d'), d = g.createImageData(160, 160);
+  for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 18; }
+  g.putImageData(d, 0, 0);
+})();
+let grainPat = null;
+function drawPost() {
+  const key = VW + 'x' + VH;
+  if (key !== vigKey) {
+    vigKey = key; vignette = document.createElement('canvas'); vignette.width = VW; vignette.height = VH;
+    const g = vignette.getContext('2d'), r = Math.hypot(VW, VH) / 2;
+    const gr = g.createRadialGradient(VW / 2, VH / 2, r * 0.45, VW / 2, VH / 2, r);
+    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.55)');
+    g.fillStyle = gr; g.fillRect(0, 0, VW, VH);
+  }
+  ctx.drawImage(vignette, 0, 0, VW, VH);
+  if (!grainPat) grainPat = ctx.createPattern(grain, 'repeat');
+  ctx.save(); ctx.translate(rand(0, 160), rand(0, 160)); ctx.fillStyle = grainPat; ctx.fillRect(-160, -160, VW + 320, VH + 320); ctx.restore();
+  // лёгкая цветокоррекция: тёплый свет, холодные тени
+  ctx.fillStyle = MAP.theme === 'forest' ? 'rgba(255,200,120,.04)' : 'rgba(120,170,255,.04)'; ctx.fillRect(0, 0, VW, VH);
+}
+
+// --- прицел ---
+function drawCrosshair() {
+  const P = G.player;
+  if (G.demo || P.state !== 'alive') { canvas.style.cursor = G.demo ? 'default' : 'crosshair'; return; }
+  canvas.style.cursor = 'none';
+  const f = F(P), moving = Math.hypot(P.vx, P.vy) > 20 ? 0.03 : 0;
+  const spread = (f.spread + moving + (P.suppressT > 0 ? 0.08 : 0)) * (P.leadT > 0 ? 0.6 : 1);
+  const d = Math.hypot(mouse.x - (P.x - cam.x) * ZOOM, mouse.y - (P.y - cam.y) * ZOOM);
+  const gap = 5 + d * Math.tan(spread);
+  const { x, y } = mouse;
+  ctx.strokeStyle = P.reloadT > 0 ? '#ffd25a' : 'rgba(255,255,255,.9)'; ctx.lineWidth = 2;
+  ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 3;
+  ctx.beginPath();
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * gap, y + dy * gap); ctx.lineTo(x + dx * (gap + 8), y + dy * (gap + 8)); }
+  ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, y - 1, 2, 2);
+  if (G.hitMark > 0) {
+    ctx.strokeStyle = `rgba(255,90,60,${G.hitMark * 4})`; ctx.lineWidth = 2.5;
+    ctx.beginPath(); for (const [dx, dy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { ctx.moveTo(x + dx * 6, y + dy * 6); ctx.lineTo(x + dx * 13, y + dy * 13); } ctx.stroke();
+  }
+  if (P.reloadT > 0) { // кольцо перезарядки
+    ctx.strokeStyle = '#ffd25a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x, y, gap + 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - P.reloadT / f.reload)); ctx.stroke();
+  }
+  ctx.shadowBlur = 0;
+}
+
 function render() {
   const P = G.player;
-  const w = toWorld(mouse.x, mouse.y);
-  const tx = camAxis(P.x + (w.x - P.x) * 0.25 - VW / 2, WORLD.w, VW);
-  const ty = camAxis(P.y + (w.y - P.y) * 0.25 - VH / 2, WORLD.h, VH);
-  cam.x += (tx - cam.x) * 0.15; cam.y += (ty - cam.y) * 0.15;
+  ZOOM = MAP.theme === 'cqb' ? 1.45 : 1.25;
+  const VWz = VW / ZOOM, VHz = VH / ZOOM;
+  let focus;
+  if (G.demo) {
+    // демо за меню: камера медленно плывёт за случайным бойцом
+    G.demoT = (G.demoT || 0) - 1 / 60;
+    if (!G.demoFocus || G.demoT <= 0 || G.demoFocus.state !== 'alive') { const al = G.units.filter(u => u.state === 'alive'); G.demoFocus = al[Math.random() * al.length | 0] || P; G.demoT = 8; }
+    focus = { x: G.demoFocus.x - VWz / 2, y: G.demoFocus.y - VHz / 2 };
+  } else {
+    const w = toWorld(mouse.x, mouse.y), look = F(P).range > 750 ? 0.45 : 0.28;
+    focus = { x: P.x + (w.x - P.x) * look - VWz / 2, y: P.y + (w.y - P.y) * look - VHz / 2 };
+  }
+  const tx = camAxis(focus.x, WORLD.w, VWz), ty = camAxis(focus.y, WORLD.h, VHz);
+  const k = G.demo ? 0.02 : 0.15;
+  cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
   const shx = rand(-G.shake, G.shake), shy = rand(-G.shake, G.shake);
-  const seeAll = !G.cfg.fog;
+  camCX = cam.x + VWz / 2; camCY = cam.y + VHz / 2;
+  const seeAll = !G.cfg.fog || G.demo;
   const fogOn = !seeAll && P.state !== 'out';
   const playerSees = e => seeAll || G.reveal[P.team] > 0 || (P.state === 'out' ? G.visible[P.team].has(e) : canSee(P, e));
+  const time = G.clock || 0;
 
+  const WT_ = () => ctx.setTransform(DPR * ZOOM, 0, 0, DPR * ZOOM, DPR * ZOOM * (-cam.x + shx), DPR * ZOOM * (-cam.y + shy));
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#0d100b'; ctx.fillRect(0, 0, VW, VH);
   ctx.save();
-  ctx.translate(-cam.x + shx, -cam.y + shy);
+  WT_();
   ctx.drawImage(ground, 0, 0);
 
-  // точки
+  // точки захвата: светящееся кольцо и флагшток
   for (const f of G.flags) {
-    ctx.fillStyle = f.owner === -1 ? 'rgba(255,255,255,.08)' : f.owner === 0 ? 'rgba(255,138,31,.15)' : 'rgba(63,160,255,.15)';
-    ctx.beginPath(); ctx.arc(f.x, f.y, FLAG_R, 0, Math.PI * 2); ctx.fill();
+    const col = f.owner === -1 ? '255,255,255' : f.owner === 0 ? '255,138,31' : '63,160,255';
+    const gr = ctx.createRadialGradient(f.x, f.y, FLAG_R * 0.3, f.x, f.y, FLAG_R);
+    gr.addColorStop(0, `rgba(${col},.02)`); gr.addColorStop(1, `rgba(${col},.2)`);
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(f.x, f.y, FLAG_R, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = `rgba(${col},.35)`; ctx.lineWidth = 2; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -time * 20;
+    ctx.beginPath(); ctx.arc(f.x, f.y, FLAG_R, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     ctx.strokeStyle = f.prog >= 0 ? TEAM_COLORS[0] : TEAM_COLORS[1]; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.arc(f.x, f.y, FLAG_R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.abs(f.prog) / 100, f.prog < 0); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.font = 'bold 26px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(f.name, f.x, f.y); ctx.textBaseline = 'alphabetic';
-  }
-
-  // препятствия
-  const cqb = MAP.theme === 'cqb';
-  for (const o of OBST) {
-    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.fillRect(o.x + 4, o.y + 5, o.w, o.h);
-    if (o.type === 'wall') {
-      ctx.fillStyle = cqb ? '#8d8a82' : '#7a7466'; ctx.fillRect(o.x, o.y, o.w, o.h);
-      ctx.strokeStyle = cqb ? '#5f5c55' : '#59544a'; ctx.lineWidth = 2; ctx.strokeRect(o.x + 1, o.y + 1, o.w - 2, o.h - 2);
-    } else {
-      ctx.fillStyle = '#8a6a3c'; ctx.fillRect(o.x, o.y, o.w, o.h);
-      ctx.strokeStyle = '#5e4524'; ctx.lineWidth = 3; ctx.strokeRect(o.x + 2, o.y + 2, o.w - 4, o.h - 4);
-      ctx.beginPath(); ctx.moveTo(o.x + 2, o.y + 2); ctx.lineTo(o.x + o.w - 2, o.y + o.h - 2); ctx.stroke();
-    }
   }
 
   // манекены и бойцы
   for (const d of G.decoys) if (d.team === P.team || seeAll || (inViewCone(P, d.x, d.y) && lineClear(P.x, P.y, d.x, d.y))) drawDecoy(d);
   for (const u of G.units) drawUnit(u, u.team === P.team || playerSees(u));
 
-  // шары
+  // шары со светящимся следом
+  ctx.globalCompositeOperation = 'lighter';
   for (const b of G.bullets) {
-    ctx.strokeStyle = b.team === 0 ? 'rgba(255,220,170,.35)' : 'rgba(180,215,255,.35)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(b.x - b.vx * 0.02, b.y - b.vy * 0.02); ctx.lineTo(b.x, b.y); ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(b.x, b.y, 2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = b.team === 0 ? 'rgba(255,200,140,.4)' : 'rgba(150,200,255,.4)'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(b.x - b.vx * 0.035, b.y - b.vy * 0.035); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = '#fff';
+  for (const b of G.bullets) { ctx.beginPath(); ctx.arc(b.x, b.y, 2, 0, Math.PI * 2); ctx.fill(); }
+
+  // эффекты у земли
+  for (const f of G.fx) {
+    const q = f.t / f.life;
+    if (f.kind === 'puff') {
+      const r = f.r * (1 + q * 2);
+      ctx.fillStyle = MAP.theme === 'cqb' ? `rgba(190,185,170,${0.35 * (1 - q)})` : `rgba(170,160,130,${0.3 * (1 - q)})`;
+      ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI * 2); ctx.fill();
+    } else if (f.kind === 'spark') { ctx.fillStyle = `rgba(255,240,200,${1 - q})`; ctx.fillRect(f.x - 1.5, f.y - 1.5, 3, 3); }
   }
 
-  // кусты поверх бойцов
+  // кусты поверх бойцов: качаются на ветру и шуршат
   for (const b of BUSHES) {
-    const grd = ctx.createRadialGradient(b.x, b.y, 4, b.x, b.y, b.r);
-    grd.addColorStop(0, 'rgba(40,80,30,.95)'); grd.addColorStop(1, 'rgba(30,62,24,.85)');
-    ctx.fillStyle = grd; ctx.beginPath();
-    for (let i = 0; i <= 14; i++) { const a = i / 14 * Math.PI * 2, r = b.r * (0.88 + 0.12 * Math.sin(i * 2.7 + b.x)); ctx.lineTo(b.x + Math.cos(a) * r, b.y + Math.sin(a) * r); }
-    ctx.fill();
+    const sway = Math.sin(time * 1.3 + b.x * 0.01) * 0.03 + Math.sin(time * 25) * 0.06 * b.rustle;
+    ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(sway);
+    ctx.drawImage(b.sprite, -b.sprite.width / 2, -b.sprite.height / 2); ctx.restore();
   }
   for (const u of G.units) if (u.team === P.team && u.state === 'alive' && concealed(u)) {
     ctx.strokeStyle = u.isPlayer ? 'rgba(255,255,255,.7)' : 'rgba(255,138,31,.6)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(u.x, u.y, UNIT_R, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(u.x, u.y, UNIT_R + 2, 0, Math.PI * 2); ctx.stroke();
   }
 
-  // гранаты, дым, эффекты
+  // объёмные стены и ящики (ближние к центру экрана — первыми)
+  const blocks = OBST.filter(o => o.type !== 'tree' && o.x + o.w > cam.x - 200 && o.x < cam.x + VWz + 200 && o.y + o.h > cam.y - 200 && o.y < cam.y + VHz + 200);
+  blocks.sort((a, b) => Math.hypot(a.x + a.w / 2 - camCX, a.y + a.h / 2 - camCY) - Math.hypot(b.x + b.w / 2 - camCX, b.y + b.h / 2 - camCY));
+  for (const o of blocks) drawBlock(o);
+
+  // буквы точек — над стенами
+  for (const f of G.flags) {
+    ctx.font = 'bold 28px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText(f.name, f.x + 2, f.y + 2);
+    ctx.fillStyle = f.owner === -1 ? 'rgba(255,255,255,.9)' : TEAM_COLORS[f.owner]; ctx.fillText(f.name, f.x, f.y);
+    ctx.textBaseline = 'alphabetic';
+  }
+
+  // гранаты в полёте
   for (const g of G.grenades) {
-    const k = g.t / g.life, h = Math.sin(k * Math.PI) * 30;
-    ctx.fillStyle = g.kind === 'smoke' ? '#ccc' : '#556b2f'; ctx.beginPath(); ctx.arc(g.x, g.y - h, 5, 0, Math.PI * 2); ctx.fill();
+    const q = g.t / g.life, h = Math.sin(q * Math.PI) * 60;
+    const [gx, gy] = proj(g.x, g.y, h);
+    ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.arc(g.x + 3, g.y + 4, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = g.kind === 'smoke' ? '#ccc' : '#556b2f'; ctx.beginPath(); ctx.arc(gx, gy, 5, 0, Math.PI * 2); ctx.fill();
   }
-  for (const s of G.smokes) for (let i = 0; i < 7; i++) {
-    const a = i / 7 * Math.PI * 2 + s.t * 0.3, rr = s.r * 0.45;
-    ctx.fillStyle = 'rgba(215,220,215,.33)'; ctx.beginPath(); ctx.arc(s.x + Math.cos(a) * rr, s.y + Math.sin(a) * rr, s.r * 0.6, 0, Math.PI * 2); ctx.fill();
+
+  // кроны деревьев с параллаксом
+  for (const t of TREES) {
+    if (t.x + t.r < cam.x - 150 || t.x - t.r > cam.x + VWz + 150 || t.y + t.r < cam.y - 150 || t.y - t.r > cam.y + VHz + 150) continue;
+    const [cx, cy] = proj(t.x, t.y, t.h);
+    const sway = Math.sin(time * 0.8 + t.x) * 0.025;
+    ctx.save(); ctx.globalAlpha = t.alpha; ctx.translate(cx, cy); ctx.rotate(sway);
+    const sc = 1 + t.h / CAM_H;
+    ctx.scale(sc, sc);
+    ctx.drawImage(t.sprite, -t.sprite.width / 2, -t.sprite.height / 2);
+    ctx.restore();
   }
+
+  // дым и вспышки — поверх всего
+  for (const sm of G.smokes) drawSmoke(sm);
+  ctx.globalCompositeOperation = 'lighter';
   for (const f of G.fx) {
-    const k = f.t / f.life;
-    if (f.kind === 'spark') { ctx.fillStyle = `rgba(255,240,200,${1 - k})`; ctx.fillRect(f.x - 1.5, f.y - 1.5, 3, 3); }
-    else if (f.kind === 'ping') { ctx.strokeStyle = `rgba(255,138,31,${1 - k})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(f.x, f.y, k * 1400, 0, Math.PI * 2); ctx.stroke(); }
-    else if (f.kind === 'ring') { ctx.strokeStyle = `rgba(255,255,220,${1 - k})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, k * f.r, 0, Math.PI * 2); ctx.stroke(); }
+    const q = f.t / f.life;
+    if (f.kind === 'flash') {
+      const r = f.big ? 22 : 14, gr = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+      gr.addColorStop(0, `rgba(255,240,200,${0.9 * (1 - q)})`); gr.addColorStop(1, 'rgba(255,170,60,0)');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI * 2); ctx.fill();
+    } else if (f.kind === 'ping') { ctx.strokeStyle = `rgba(255,138,31,${1 - q})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(f.x, f.y, q * 1400, 0, Math.PI * 2); ctx.stroke(); }
+    else if (f.kind === 'ring') { ctx.strokeStyle = `rgba(255,240,200,${1 - q})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(f.x, f.y, q * f.r, 0, Math.PI * 2); ctx.stroke(); }
   }
+  ctx.globalCompositeOperation = 'source-over';
   ctx.restore();
 
-  // туман: всё вне конуса взгляда затемнено, противников там не видно
+  // туман: мягкий, в половинном разрешении, с размытыми краями конуса
   if (fogOn) {
     const poly = viewPolygon(P);
-    fctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    const FW = Math.ceil(VW / 2), FH = Math.ceil(VH / 2);
+    if (fogC.width !== FW || fogC.height !== FH) { fogC.width = FW; fogC.height = FH; }
+    fctx.setTransform(0.5 * ZOOM, 0, 0, 0.5 * ZOOM, 0, 0);
     fctx.globalCompositeOperation = 'source-over';
-    fctx.clearRect(0, 0, VW, VH);
-    fctx.fillStyle = 'rgba(4,6,4,.72)'; fctx.fillRect(0, 0, VW, VH);
+    fctx.filter = 'none';
+    fctx.clearRect(0, 0, VWz, VHz);
+    fctx.fillStyle = 'rgba(3,6,10,.66)'; fctx.fillRect(0, 0, VWz, VHz);
     fctx.globalCompositeOperation = 'destination-out';
+    if ('filter' in fctx) fctx.filter = 'blur(3px)';
     fctx.beginPath();
     for (const [x, y] of poly) fctx.lineTo(x - cam.x + shx, y - cam.y + shy);
     fctx.closePath(); fctx.fill();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(fogC, 0, 0);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    fctx.filter = 'none';
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(fogC, 0, 0, VW, VH);
+    // тёплый «свет» в конусе
+    ctx.save(); WT_();
+    const lg = ctx.createRadialGradient(P.x, P.y, 20, P.x, P.y, F(P).view);
+    lg.addColorStop(0, 'rgba(255,230,170,.10)'); lg.addColorStop(1, 'rgba(255,230,170,0)');
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = lg; ctx.beginPath(); for (const [x, y] of poly) ctx.lineTo(x, y); ctx.closePath(); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.restore();
   }
 
-  // поверх тумана: надписи «ХИТ!» (их слышно) и метки разведки
+  // поверх тумана: «ХИТ!» (его слышно) и метки разведки
   ctx.save();
-  ctx.translate(-cam.x + shx, -cam.y + shy);
+  WT_();
   for (const t of G.texts) {
-    const k = t.t / t.life;
-    ctx.globalAlpha = 1 - k; ctx.fillStyle = t.color; ctx.font = 'bold 18px system-ui'; ctx.textAlign = 'center';
-    ctx.fillText(t.text, t.x, t.y - k * 25); ctx.globalAlpha = 1;
+    const q = t.t / t.life, sc = q < 0.15 ? 0.6 + q / 0.15 * 0.6 : 1.2 - Math.min(0.2, (q - 0.15));
+    ctx.save(); ctx.translate(t.x, t.y - q * 28); ctx.scale(sc, sc);
+    ctx.globalAlpha = 1 - q * q; ctx.font = '900 20px system-ui'; ctx.textAlign = 'center';
+    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(t.text, 0, 0);
+    ctx.fillStyle = t.color; ctx.fillText(t.text, 0, 0); ctx.restore();
   }
-  if (G.reveal[P.team] > 0) for (const u of G.units) if (u.team !== P.team && u.state === 'alive') {
-    ctx.strokeStyle = 'rgba(255,60,60,.9)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(u.x - 8, u.y - 36); ctx.lineTo(u.x + 8, u.y - 36); ctx.lineTo(u.x, u.y - 28); ctx.closePath(); ctx.stroke();
+  if (G.reveal[P.team] > 0 && !G.demo) for (const u of G.units) if (u.team !== P.team && u.state === 'alive') {
+    const bob = Math.sin(time * 6) * 3;
+    ctx.fillStyle = 'rgba(255,60,60,.9)';
+    ctx.beginPath(); ctx.moveTo(u.x - 8, u.y - 40 + bob); ctx.lineTo(u.x + 8, u.y - 40 + bob); ctx.lineTo(u.x, u.y - 30 + bob); ctx.closePath(); ctx.fill();
   }
   ctx.restore();
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
 
-  drawHUD();
+  drawAmbient();
+  drawPost();
+  if (!G.demo) { drawHUD(); drawCrosshair(); }
 }
 
 function roundRect(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h); }
@@ -943,7 +1186,7 @@ function drawMinimap() {
     ctx.fillStyle = u.isPlayer ? '#fff' : TEAM_COLORS[u.team];
     ctx.beginPath(); ctx.arc(x0 + u.x * s, y0 + u.y * s, u.isPlayer ? 3.5 : 2.5, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 1; ctx.strokeRect(x0 + cam.x * s, y0 + cam.y * s, VW * s, VH * s);
+  ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 1; ctx.strokeRect(x0 + cam.x * s, y0 + cam.y * s, VW / ZOOM * s, VH / ZOOM * s);
 }
 
 // ---------------------------------------------------------------------
@@ -962,7 +1205,10 @@ function buildMenu() {
       o.value = String(v); o.textContent = text; o.selected = SETTINGS[key] === v;
       sel.appendChild(o);
     }
-    sel.onchange = () => { SETTINGS[key] = opts.find(([v]) => String(v) === sel.value)[0]; saveSettings(); showDesc(); };
+    sel.onchange = () => {
+      SETTINGS[key] = opts.find(([v]) => String(v) === sel.value)[0]; saveSettings(); showDesc();
+      if (key === 'map' && G && G.demo) G = null; // фон меню показывает выбранную карту
+    };
     wrap.appendChild(sel);
     settingsEl.appendChild(wrap);
   }
@@ -983,7 +1229,7 @@ function buildMenu() {
   document.getElementById('again').onclick = () => {
     document.getElementById('end').classList.add('hidden');
     document.getElementById('menu').classList.remove('hidden');
-    G = null;
+    G = null; // за меню снова пойдёт демо-бой
   };
 }
 buildMenu();
@@ -991,8 +1237,8 @@ buildMenu();
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  if (G) { update(dt); render(); }
-  else { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#11140f'; ctx.fillRect(0, 0, VW, VH); }
+  if (!G) startDemo();
+  if (G) { update(dt); if (G) render(); }
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

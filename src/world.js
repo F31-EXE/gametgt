@@ -53,6 +53,7 @@ const CAMO_MULTI = makeCamo('#b9a882', [
 const SPAWNS = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
 const OBST = [];
 const BUSHES = [];
+const TREES = [];
 let FLAG_DEFS = [];
 let MAP = null;
 function addRect(x, y, w, h, type = 'wall') {
@@ -62,6 +63,12 @@ function addRect(x, y, w, h, type = 'wall') {
 function addBush(x, y, r) {
   BUSHES.push({ x, y, r });
   if (Math.abs(x - WORLD.w / 2) > 1) BUSHES.push({ x: WORLD.w - x, y, r });
+}
+// дерево: ствол — препятствие, крона рисуется сверху и ничего не блокирует
+function addTree(x, y, r) {
+  addRect(x - 11, y - 11, 22, 22, 'tree');
+  TREES.push({ x, y, r, h: 130 });
+  if (Math.abs(x - WORLD.w / 2) > 1) TREES.push({ x: WORLD.w - x, y, r: r * rand(0.9, 1.1), h: 130 });
 }
 // стены с дверными проёмами: doors = [[от, до], ...]
 const WT = 16;
@@ -102,6 +109,13 @@ const MAPS = {
       addBush(1080, 220, 50); addBush(1080, 1280, 50);
       addBush(950, 520, 40); addBush(950, 980, 40);
       addBush(300, 200, 70); addBush(300, 1300, 70);
+      // деревья
+      addTree(90, 180, 80); addTree(90, 1320, 80);
+      addTree(560, 90, 75); addTree(560, 1410, 75);
+      addTree(370, 640, 60); addTree(370, 860, 60);
+      addTree(860, 430, 65); addTree(860, 1070, 65);
+      addTree(1020, 120, 70); addTree(1020, 1380, 70);
+      addTree(250, 420, 55); addTree(250, 1080, 55);
       return { spawnX: 140, flags: [{ name: 'A', x: 1200, y: 230 }, { name: 'B', x: 1200, y: 750 }, { name: 'C', x: 1200, y: 1270 }] };
     },
   },
@@ -236,57 +250,202 @@ function findPath(sx, sy, tx, ty) {
 // ---------------------------------------------------------------------
 //  Земля и загрузка карты
 // ---------------------------------------------------------------------
+// ---------------------------------------------------------------------
+//  Высоты объектов (для объёма и теней) и солнце
+// ---------------------------------------------------------------------
+const SUN = { x: 0.5, y: 0.7 };
+function heightOf(o) {
+  if (o.type === 'crate') return 34;
+  if (o.type === 'tree') return 0;
+  return MAP && MAP.theme === 'cqb' ? 90 : 60;
+}
+function hull(pts) {
+  pts = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of pts) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (const p of pts.reverse()) { while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+
+// ---------------------------------------------------------------------
+//  Спрайты листвы (кусты и кроны) — рисуются один раз при загрузке
+// ---------------------------------------------------------------------
+function foliageSprite(r, palette, leaves, seed) {
+  const S = Math.ceil(r * 2 + 24), c = S / 2, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  let sd = seed * 9301 + 49297;
+  const rnd = () => { sd = (sd * 9301 + 49297) % 233280; return sd / 233280; };
+  // тёмная основа
+  g.fillStyle = palette[0];
+  g.beginPath();
+  for (let i = 0; i <= 18; i++) { const a = i / 18 * Math.PI * 2, rr = r * (0.82 + 0.18 * rnd()); g.lineTo(c + Math.cos(a) * rr, c + Math.sin(a) * rr); }
+  g.fill();
+  // кластеры листьев: тёмные снизу-справа, светлые сверху-слева
+  for (let i = 0; i < leaves; i++) {
+    const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * r * 0.85;
+    const x = c + Math.cos(a) * d, y = c + Math.sin(a) * d;
+    const lit = clamp(0.5 - ((x - c) * SUN.x + (y - c) * SUN.y) / (r * 1.6) + (rnd() - 0.5) * 0.4, 0, 0.999);
+    g.fillStyle = palette[1 + Math.floor(lit * (palette.length - 1))];
+    const lr = r * (0.12 + rnd() * 0.14);
+    g.beginPath(); g.ellipse(x, y, lr, lr * 0.8, rnd() * 3, 0, Math.PI * 2); g.fill();
+  }
+  // мелкие блики
+  g.fillStyle = 'rgba(220,240,160,.18)';
+  for (let i = 0; i < leaves / 3; i++) {
+    const a = rnd() * Math.PI * 2, d = rnd() * r * 0.7;
+    g.beginPath(); g.arc(c - r * 0.2 + Math.cos(a) * d * 0.6, c - r * 0.25 + Math.sin(a) * d * 0.6, 1.5 + rnd() * 2.5, 0, Math.PI * 2); g.fill();
+  }
+  return cv;
+}
+const BUSH_PAL = ['#1f3518', '#22391a', '#2c4a20', '#365a26', '#41692c', '#4f7a34', '#5f8b3c'];
+const TREE_PAL = ['#16260f', '#1c3013', '#243d18', '#2d4a1d', '#385a24', '#456b2b', '#557d33', '#6a9040'];
+
+// ---------------------------------------------------------------------
+//  Земля: текстуры, тропы, запечённые тени
+// ---------------------------------------------------------------------
 const ground = document.createElement('canvas');
+let groundCtx = null;
+function scatter(g, n, x0, y0, w, h, fn) { for (let i = 0; i < n; i++) fn(x0 + Math.random() * w, y0 + Math.random() * h); }
 function paintGround() {
   ground.width = WORLD.w; ground.height = WORLD.h;
-  const g = ground.getContext('2d');
+  const g = groundCtx = ground.getContext('2d');
   const W = WORLD.w, H = WORLD.h, cy = H / 2;
   if (MAP.theme === 'forest') {
-    g.fillStyle = '#3c4a2b'; g.fillRect(0, 0, W, H);
-    for (let i = 0; i < 2600; i++) {
-      g.fillStyle = `rgba(${rand(40, 90) | 0},${rand(60, 100) | 0},${rand(25, 50) | 0},${rand(0.15, 0.4)})`;
-      g.beginPath(); g.arc(rand(0, W), rand(0, H), rand(4, 26), 0, Math.PI * 2); g.fill();
-    }
-    // тропинки
-    g.strokeStyle = 'rgba(120,100,70,.35)'; g.lineWidth = 40; g.lineCap = 'round';
+    g.fillStyle = '#3b4829'; g.fillRect(0, 0, W, H);
+    // крупные пятна: неровность цвета поляны
+    scatter(g, 380, 0, 0, W, H, (x, y) => {
+      const r = rand(40, 160), c = [[70, 88, 44], [52, 66, 34], [84, 86, 50], [44, 58, 30], [90, 80, 52]][Math.random() * 5 | 0];
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(${c},.35)`); gr.addColorStop(1, `rgba(${c},0)`);
+      g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+    });
+    // тропы: несколько слоёв утоптанной земли
     const sx = SPAWNS[0].x, ex = SPAWNS[1].x, mx = W / 2;
-    g.beginPath(); g.moveTo(sx, cy); g.bezierCurveTo(600, cy, 800, 250, mx, 230); g.bezierCurveTo(W - 800, 250, W - 600, cy, ex, cy); g.stroke();
-    g.beginPath(); g.moveTo(sx, cy); g.bezierCurveTo(600, cy, 800, H - 250, mx, H - 230); g.bezierCurveTo(W - 800, H - 250, W - 600, cy, ex, cy); g.stroke();
-    g.beginPath(); g.moveTo(sx, cy); g.lineTo(ex, cy); g.stroke();
+    const paths = () => {
+      g.beginPath(); g.moveTo(sx, cy); g.bezierCurveTo(600, cy, 800, 250, mx, 230); g.bezierCurveTo(W - 800, 250, W - 600, cy, ex, cy);
+      g.moveTo(sx, cy); g.bezierCurveTo(600, cy, 800, H - 250, mx, H - 230); g.bezierCurveTo(W - 800, H - 250, W - 600, cy, ex, cy);
+      g.moveTo(sx, cy); g.lineTo(ex, cy);
+    };
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    [[58, 'rgba(96,82,56,.25)'], [40, 'rgba(112,94,64,.35)'], [22, 'rgba(126,106,72,.35)']].forEach(([lw, c]) => { g.lineWidth = lw; g.strokeStyle = c; paths(); g.stroke(); });
+    // трава: пучки травинок
+    scatter(g, 14000, 0, 0, W, H, (x, y) => {
+      const n = 2 + (Math.random() * 3 | 0), l = rand(3, 8), hue = Math.random();
+      g.strokeStyle = hue < 0.5 ? `rgba(${rand(80, 120) | 0},${rand(105, 140) | 0},${rand(50, 70) | 0},.55)` : `rgba(${rand(40, 60) | 0},${rand(60, 80) | 0},${rand(28, 40) | 0},.6)`;
+      g.lineWidth = 1; g.beginPath();
+      for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + rand(-0.6, 0.6); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); }
+      g.stroke();
+    });
+    // опавшие листья, шишки, камни, цветы
+    scatter(g, 3000, 0, 0, W, H, (x, y) => {
+      g.fillStyle = ['rgba(150,110,50,.55)', 'rgba(120,80,40,.5)', 'rgba(170,140,60,.45)', 'rgba(90,70,40,.5)'][Math.random() * 4 | 0];
+      g.beginPath(); g.ellipse(x, y, rand(1.5, 3.5), rand(1, 2), rand(0, 3), 0, Math.PI * 2); g.fill();
+    });
+    scatter(g, 160, 0, 0, W, H, (x, y) => {
+      const r = rand(3, 9);
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(x + 2, y + 2, r, r * 0.75, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = `rgb(${rand(110, 140) | 0},${rand(110, 135) | 0},${rand(100, 120) | 0})`; g.beginPath(); g.ellipse(x, y, r, r * 0.75, rand(0, 3), 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.ellipse(x - r * 0.3, y - r * 0.3, r * 0.4, r * 0.25, 0, 0, Math.PI * 2); g.fill();
+    });
+    scatter(g, 400, 0, 0, W, H, (x, y) => { g.fillStyle = Math.random() < 0.5 ? 'rgba(240,240,220,.8)' : 'rgba(240,210,80,.8)'; g.beginPath(); g.arc(x, y, 1.3, 0, Math.PI * 2); g.fill(); });
   } else {
-    // улица — асфальт
-    g.fillStyle = '#2d2f30'; g.fillRect(0, 0, W, H);
-    for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(255,255,255,${rand(0.01, 0.05)})`; g.fillRect(rand(0, W), rand(0, H), rand(1, 4), rand(1, 4)); }
-    // пол здания — бетонная плитка
+    // улица: асфальт с разметкой
+    g.fillStyle = '#2a2c2e'; g.fillRect(0, 0, W, H);
+    scatter(g, 6000, 0, 0, W, H, (x, y) => { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${rand(0.03, 0.08)})`; g.fillRect(x, y, rand(1, 3), rand(1, 3)); });
+    g.strokeStyle = 'rgba(230,200,70,.35)'; g.lineWidth = 4; g.setLineDash([26, 18]);
+    for (const x of [40, W - 40]) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+    g.setLineDash([]);
+    // пол здания: бетон
     const bx = 200, by = 80, bw = W - 400, bh = H - 160;
-    g.fillStyle = '#5f5e58'; g.fillRect(bx, by, bw, bh);
-    for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(0,0,0,${rand(0.03, 0.1)})`; g.beginPath(); g.arc(rand(bx, bx + bw), rand(by, by + bh), rand(2, 14), 0, Math.PI * 2); g.fill(); }
-    g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 1;
-    for (let x = bx; x <= bx + bw; x += 40) { g.beginPath(); g.moveTo(x, by); g.lineTo(x, by + bh); g.stroke(); }
-    for (let y = by; y <= by + bh; y += 40) { g.beginPath(); g.moveTo(bx, y); g.lineTo(bx + bw, y); g.stroke(); }
-    // разметка-стрелки на полу
-    g.fillStyle = 'rgba(230,200,60,.25)'; g.font = 'bold 40px system-ui'; g.textAlign = 'center';
+    g.fillStyle = '#67655d'; g.fillRect(bx, by, bw, bh);
+    scatter(g, 220, bx, by, bw, bh, (x, y) => {
+      const r = rand(30, 120), gr = g.createRadialGradient(x, y, 0, x, y, r);
+      const dark = Math.random() < 0.6;
+      gr.addColorStop(0, dark ? 'rgba(30,28,24,.16)' : 'rgba(255,250,235,.07)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+    });
+    scatter(g, 9000, bx, by, bw, bh, (x, y) => { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${rand(0.03, 0.09)})`; g.fillRect(x, y, 1.5, 1.5); });
+    // швы плит
+    g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 1.5;
+    for (let x = bx; x <= bx + bw; x += 80) { g.beginPath(); g.moveTo(x, by); g.lineTo(x, by + bh); g.stroke(); }
+    for (let y = by; y <= by + bh; y += 80) { g.beginPath(); g.moveTo(bx, y); g.lineTo(bx + bw, y); g.stroke(); }
+    // трещины
+    g.strokeStyle = 'rgba(20,18,15,.45)'; g.lineWidth = 1;
+    scatter(g, 70, bx, by, bw, bh, (x, y) => {
+      g.beginPath(); g.moveTo(x, y); let a = rand(0, 6);
+      for (let i = 0; i < 6; i++) { a += rand(-0.7, 0.7); x += Math.cos(a) * rand(6, 16); y += Math.sin(a) * rand(6, 16); g.lineTo(x, y); }
+      g.stroke();
+    });
+    // мусор и пятна масла
+    scatter(g, 40, bx, by, bw, bh, (x, y) => { g.fillStyle = 'rgba(10,10,12,.25)'; g.beginPath(); g.ellipse(x, y, rand(8, 26), rand(5, 14), rand(0, 3), 0, Math.PI * 2); g.fill(); });
+    scatter(g, 500, bx, by, bw, bh, (x, y) => { g.fillStyle = `rgba(${rand(90, 140) | 0},${rand(85, 125) | 0},${rand(70, 100) | 0},.7)`; g.fillRect(x, y, rand(1, 4), rand(1, 3)); });
+    // разметка на полу
+    g.fillStyle = 'rgba(230,200,60,.3)'; g.font = 'bold 40px system-ui'; g.textAlign = 'center';
     g.fillText('▶', 320, cy + 14); g.fillText('◀', W - 320, cy + 14);
+    g.font = 'bold 54px system-ui'; g.fillStyle = 'rgba(255,255,255,.07)';
+    [['1', 320, 240], ['2', 560, 240], ['3', 320, 900], ['4', 560, 900]].forEach(([t, x, y]) => { g.fillText(t, x, y); g.fillText(t, W - x, y); });
   }
   // базы (мертвятники)
   const bw = MAP.baseW;
   SPAWNS.forEach((sp, t) => {
-    g.fillStyle = t === 0 ? 'rgba(255,138,31,.14)' : 'rgba(63,160,255,.14)';
-    g.fillRect(t === 0 ? 0 : W - bw, cy - 220, bw, 440);
-    g.fillStyle = 'rgba(255,255,255,.28)'; g.font = 'bold 18px system-ui'; g.textAlign = 'center';
+    const x0 = t === 0 ? 0 : W - bw;
+    g.fillStyle = t === 0 ? 'rgba(255,138,31,.12)' : 'rgba(63,160,255,.12)';
+    g.fillRect(x0, cy - 220, bw, 440);
+    g.strokeStyle = t === 0 ? 'rgba(255,138,31,.5)' : 'rgba(63,160,255,.5)'; g.lineWidth = 3; g.setLineDash([12, 8]);
+    g.strokeRect(x0 + 2, cy - 220, bw - 4, 440); g.setLineDash([]);
+    g.fillStyle = 'rgba(255,255,255,.3)'; g.font = 'bold 18px system-ui'; g.textAlign = 'center';
     g.fillText(t === 0 ? 'БАЗА TGT' : 'БАЗА ПРОТ.', t === 0 ? bw / 2 : W - bw / 2, cy + 245);
   });
+  // запечённые мягкие тени от стен, ящиков и крон
+  g.save();
+  if ('filter' in g) g.filter = 'blur(5px)';
+  g.fillStyle = 'rgba(0,0,0,.36)';
+  for (const o of OBST) {
+    const h = heightOf(o); if (!h) continue;
+    const dx = SUN.x * h, dy = SUN.y * h;
+    const pts = [[o.x, o.y], [o.x + o.w, o.y], [o.x, o.y + o.h], [o.x + o.w, o.y + o.h]];
+    const hp = hull(pts.concat(pts.map(([x, y]) => [x + dx, y + dy])));
+    g.beginPath(); hp.forEach(([x, y]) => g.lineTo(x, y)); g.closePath(); g.fill();
+  }
+  if ('filter' in g) g.filter = 'blur(14px)';
+  g.fillStyle = 'rgba(0,0,0,.32)';
+  for (const t of TREES) { g.beginPath(); g.arc(t.x + SUN.x * t.h * 0.75, t.y + SUN.y * t.h * 0.75, t.r * 0.95, 0, Math.PI * 2); g.fill(); }
+  if ('filter' in g) g.filter = 'blur(6px)';
+  g.fillStyle = 'rgba(0,0,0,.28)';
+  for (const b of BUSHES) { g.beginPath(); g.ellipse(b.x + 12, b.y + 16, b.r, b.r * 0.9, 0, 0, Math.PI * 2); g.fill(); }
+  g.restore();
+  // стволы деревьев (видны, когда крона прозрачна)
+  for (const t of TREES) {
+    g.fillStyle = '#3b2a1a'; g.beginPath(); g.arc(t.x, t.y, 11, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#4e3824'; g.beginPath(); g.arc(t.x - 2, t.y - 2, 7, 0, Math.PI * 2); g.fill();
+  }
+}
+// следы на земле: рассыпанные шары, отметины гранат
+function bbDecal(x, y) {
+  if (!groundCtx) return;
+  groundCtx.fillStyle = 'rgba(245,245,235,.85)';
+  groundCtx.beginPath(); groundCtx.arc(x + rand(-3, 3), y + rand(-3, 3), 1.3, 0, Math.PI * 2); groundCtx.fill();
+}
+function scorchDecal(x, y, r) {
+  if (!groundCtx) return;
+  const gr = groundCtx.createRadialGradient(x, y, 0, x, y, r);
+  gr.addColorStop(0, 'rgba(30,25,15,.35)'); gr.addColorStop(1, 'rgba(30,25,15,0)');
+  groundCtx.fillStyle = gr; groundCtx.fillRect(x - r, y - r, r * 2, r * 2);
 }
 function loadMap(id) {
   const m = MAPS[id] || MAPS.forest;
   MAP = m;
   WORLD.w = m.w; WORLD.h = m.h;
-  OBST.length = 0; BUSHES.length = 0;
+  OBST.length = 0; BUSHES.length = 0; TREES.length = 0;
   const info = m.build();
   m.baseW = info.spawnX * 2 + (m.theme === 'cqb' ? 0 : -20);
   SPAWNS[0].x = info.spawnX; SPAWNS[1].x = WORLD.w - info.spawnX;
   SPAWNS[0].y = SPAWNS[1].y = WORLD.h / 2;
   FLAG_DEFS = info.flags;
+  BUSHES.forEach((b, i) => { b.sprite = foliageSprite(b.r, BUSH_PAL, Math.round(b.r * 1.4), i + 1); b.rustle = 0; });
+  TREES.forEach((t, i) => { t.sprite = foliageSprite(t.r, TREE_PAL, Math.round(t.r * 2), i + 40); t.alpha = 1; });
   buildNav();
   paintGround();
 }
