@@ -2,6 +2,7 @@ extends Node2D
 ## Матч: строит мир (земля, стены, свет), ведёт бойцов, шары, способности, ИИ и правила режимов.
 
 signal finished(title: String, text: String)
+signal quit_to_menu
 
 const Maps = preload("res://scripts/maps.gd")
 const UnitScript = preload("res://scripts/unit.gd")
@@ -154,6 +155,7 @@ func _ready() -> void:
 		hud.game = self
 		hud_layer.add_child(hud)
 		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+		print("[TGT] матч начался: игрок — ", player.callsign, ", управление WASD + мышь")
 
 
 func _exit_tree() -> void:
@@ -858,6 +860,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		paused = not paused
 	if paused:
+		var ke = event as InputEventKey
+		if ke and ke.pressed and ke.physical_keycode == KEY_M:
+			quit_to_menu.emit()
 		return
 	if event.is_action_pressed("reload"):
 		start_reload(player)

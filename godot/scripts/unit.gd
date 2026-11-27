@@ -142,8 +142,10 @@ func _draw() -> void:
 			draw_arc(Vector2.ZERO, UNIT_R + 7, -PI / 2, -PI / 2 + TAU * clampf(down_t / dt, 0, 1), 32, Color(1, 1, 1, 0.6), 2.0)
 		if revive_p > 0:
 			draw_arc(Vector2.ZERO, UNIT_R + 11, -PI / 2, -PI / 2 + TAU * (revive_p / 1.5), 32, Color("#7dff8a"), 4.0)
-	if is_player and state == "alive" and concealed():
-		draw_arc(Vector2.ZERO, UNIT_R + 3, 0, TAU, 32, Color(1, 1, 1, 0.7), 2.0)
+	if is_player and state == "alive":
+		draw_arc(Vector2.ZERO, UNIT_R + 4, 0, TAU, 32, Color(1, 1, 1, 0.75), 2.0)
+		var tip = Vector2.from_angle(angle) * (UNIT_R + 13)
+		draw_colored_polygon(PackedVector2Array([tip, tip + Vector2.from_angle(angle + 2.6) * 7, tip + Vector2.from_angle(angle - 2.6) * 7]), Color(1, 1, 1, 0.85))
 
 
 func _draw_soldier() -> void:

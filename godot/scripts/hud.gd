@@ -131,7 +131,7 @@ func _draw() -> void:
 	if game.paused:
 		draw_rect(Rect2(Vector2.ZERO, vs), Color(0, 0, 0, 0.6))
 		_text(Vector2(0, vs.y / 2), "ПАУЗА", 40, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, vs.x)
-		draw_string(font, Vector2(0, vs.y / 2 + 34), "Esc — продолжить", HORIZONTAL_ALIGNMENT_CENTER, vs.x, 17, Color.WHITE)
+		draw_string(font, Vector2(0, vs.y / 2 + 34), "Esc — продолжить · M — выйти в меню", HORIZONTAL_ALIGNMENT_CENTER, vs.x, 17, Color.WHITE)
 
 	_crosshair()
 

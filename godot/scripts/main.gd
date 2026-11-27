@@ -10,6 +10,7 @@ var menu
 var end_panel: PanelContainer
 var end_title: Label
 var end_text: Label
+var hint: Label
 
 
 func _ready() -> void:
@@ -22,6 +23,22 @@ func _ready() -> void:
 	menu.start_requested.connect(_on_start)
 	menu.map_changed.connect(_start_demo)
 	_build_end_panel()
+	# подсказка: на фоне меню крутится демо-бой, а не ваша игра
+	hint = Label.new()
+	hint.text = "Это демо-бой на фоне меню. Нажми «В БОЙ», выбери бойца или клавишу 1–9"
+	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	hint.add_theme_constant_override("outline_size", 6)
+	hint.anchor_left = 1.0
+	hint.anchor_right = 1.0
+	hint.anchor_top = 1.0
+	hint.anchor_bottom = 1.0
+	hint.offset_left = -720
+	hint.offset_top = -44
+	hint.offset_right = -20
+	hint.offset_bottom = -16
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ui.add_child(hint)
 	_start_demo()
 
 
@@ -32,7 +49,10 @@ func _launch(fid: String, demo: bool) -> void:
 	game = GameScript.new()
 	game.setup(Config.settings.duplicate(), fid, demo)
 	game.finished.connect(_on_finished)
+	game.quit_to_menu.connect(_on_again)
 	add_child(game)
+	hint.visible = demo
+	print("[TGT] ", "демо-бой" if demo else "матч", " запущен")
 
 
 func _start_demo() -> void:
@@ -41,6 +61,7 @@ func _start_demo() -> void:
 
 func _on_start(fid: String) -> void:
 	menu.visible = false
+	end_panel.visible = false
 	_launch(fid, false)
 
 
