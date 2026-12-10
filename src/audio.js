@@ -71,12 +71,12 @@ function spot(x, y, vol) {
   return node;
 }
 
-// металлический «дзынь»: частоты как у маленького колокольчика (1 : 2.76 : 5.4 : 8.93)
+// приглушённый «дзынь»: короткий, без длинного звона, с заметным глухим ударом
 function ding(t, out, vol, f) {
-  nz(t, 0.012, { vol: 0.55 * vol, type: 'highpass', freq: 6000, out });                 // щелчок удара
-  tone(t, 0.06, { vol: 0.45 * vol, type: 'triangle', f1: 170, f2: 70, out });             // глухой удар
-  [[1, 0.42, 0.34], [2.76, 0.22, 0.24], [5.4, 0.12, 0.14], [8.93, 0.06, 0.08]].forEach(([k, v, d]) =>
-    tone(t, d, { vol: v * vol, type: 'sine', f1: f * k, f2: f * k * 0.985, attack: 0.001, out }));
+  nz(t, 0.01, { vol: 0.3 * vol, type: 'bandpass', freq: 3500, q: 1, out });              // щелчок удара
+  tone(t, 0.08, { vol: 0.6 * vol, type: 'triangle', f1: 190, f2: 70, out });             // глухой удар
+  [[1, 0.32, 0.14], [2.76, 0.1, 0.08], [5.4, 0.03, 0.04]].forEach(([k, v, d]) =>
+    tone(t, d, { vol: v * vol, type: 'sine', f1: f * k, f2: f * k * 0.97, attack: 0.002, out }));
 }
 // --- библиотека звуков ---
 const SOUNDS = {
@@ -106,18 +106,15 @@ const SOUNDS = {
   },
   impact(t, o, p) { nz(t, 0.015, { vol: 0.25, freq: p.wood ? 2400 : 4800, q: 3, out: o }); },
   // попадание — как «хедшот» в шутерах: щелчок + металлический звон с негармоничными обертонами + глухой удар
-  hit(t, o) { ding(t, o, 0.7, 1650); },
-  hitConfirm(t, o) {
-    ding(t, o, 1, 2050);
-    ding(t + 0.07, o, 0.35, 2600);                     // короткое эхо-«дзынь» для смачности
-  },
-  // попали в меня: тяжёлый удар и звон в ушах
+  hit(t, o) { ding(t, o, 0.7, 1000); },
+  hitConfirm(t, o) { ding(t, o, 1, 1200); },
+  // попали в меня: тяжёлый удар и лёгкий звон в ушах
   hitMe(t, o) {
-    nz(t, 0.03, { vol: 0.9, type: 'highpass', freq: 3000, out: o });
-    tone(t, 0.18, { vol: 0.8, type: 'sine', f1: 160, f2: 45, out: o });
-    nz(t, 0.25, { vol: 0.35, type: 'lowpass', freq: 600, out: o });
-    ding(t + 0.01, o, 0.6, 1300);
-    tone(t + 0.05, 1.1, { vol: 0.07, f1: 3800, f2: 3700, attack: 0.08, out: o });  // звон в ушах
+    nz(t, 0.03, { vol: 0.6, type: 'lowpass', freq: 2500, out: o });
+    tone(t, 0.18, { vol: 0.8, type: 'sine', f1: 150, f2: 45, out: o });
+    nz(t, 0.22, { vol: 0.3, type: 'lowpass', freq: 500, out: o });
+    ding(t + 0.01, o, 0.5, 850);
+    tone(t + 0.05, 0.6, { vol: 0.03, f1: 3200, f2: 3150, attack: 0.08, out: o });
   },
   reload(t, o, p) {
     nz(t, 0.025, { vol: 0.25, type: 'highpass', freq: 3000, out: o });
