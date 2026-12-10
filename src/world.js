@@ -54,6 +54,7 @@ const SPAWNS = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
 const OBST = [];
 const BUSHES = [];
 const TREES = [];
+const SOFT = [];   // мешают пройти, но не стрелять и не смотреть: ручей, забор
 let FLAG_DEFS = [];
 let MAP = null;
 function addRect(x, y, w, h, type = 'wall') {
@@ -70,15 +71,27 @@ function addTree(x, y, r) {
   TREES.push({ x, y, r, h: 130 });
   if (Math.abs(x - WORLD.w / 2) > 1) TREES.push({ x: WORLD.w - x, y, r: r * rand(0.9, 1.1), h: 130 });
 }
-// стены с дверными проёмами: doors = [[от, до], ...]
-const WT = 16;
-function wallV(x, y1, y2, doors = []) {
-  let y = y1;
-  for (const [a, b] of [...doors, [y2, y2]]) { if (a > y) addRect(x, y, WT, a - y); y = b; }
+function addSoft(x, y, w, h, kind) {
+  SOFT.push({ x, y, w, h, kind });
+  if (Math.abs(x + w / 2 - WORLD.w / 2) > 1) SOFT.push({ x: WORLD.w - x - w, y, w, h, kind });
 }
-function wallH(y, x1, x2, doors = []) {
+// стены с дверными проёмами: doors = [[от, до], ...]; type — бетон или доски
+const WT = 16;
+function wallV(x, y1, y2, doors = [], type = 'wall', t = WT) {
+  let y = y1;
+  for (const [a, b] of [...doors, [y2, y2]]) { if (a > y) addRect(x, y, t, a - y, type); y = b; }
+}
+function wallH(y, x1, x2, doors = [], type = 'wall', t = WT) {
   let x = x1;
-  for (const [a, b] of [...doors, [x2, x2]]) { if (a > x) addRect(x, y, a - x, WT); x = b; }
+  for (const [a, b] of [...doors, [x2, x2]]) { if (a > x) addRect(x, y, a - x, t, type); x = b; }
+}
+// деревянный домик с дверью: door — сторона ('n','s','e','w')
+function cabin(x, y, w, h, door) {
+  const d = (len) => [[len / 2 - 36, len / 2 + 36]];
+  wallH(y, x, x + w, door === 'n' ? d(w).map(([a, b]) => [x + a, x + b]) : [], 'plank', 12);
+  wallH(y + h - 12, x, x + w, door === 's' ? d(w).map(([a, b]) => [x + a, x + b]) : [], 'plank', 12);
+  wallV(x, y + 12, y + h - 12, door === 'w' ? d(h).map(([a, b]) => [y + a, y + b]) : [], 'plank', 12);
+  wallV(x + w - 12, y + 12, y + h - 12, door === 'e' ? d(h).map(([a, b]) => [y + a, y + b]) : [], 'plank', 12);
 }
 
 const MAPS = {
@@ -117,6 +130,69 @@ const MAPS = {
       addTree(1020, 120, 70); addTree(1020, 1380, 70);
       addTree(250, 420, 55); addTree(250, 1080, 55);
       return { spawnX: 140, flags: [{ name: 'A', x: 1200, y: 230 }, { name: 'B', x: 1200, y: 750 }, { name: 'C', x: 1200, y: 1270 }] };
+    },
+  },
+  ravine: {
+    name: 'Овраг', desc: 'Лес, разрезанный ручьём. Три мостика — три точки. Перейти ручей можно только по ним.',
+    w: 2400, h: 1500, theme: 'forest', ground: 'ravine',
+    build() {
+      // ручей по центру: сплошной, с разрывами-мостиками
+      for (const [y1, y2] of [[0, 300], [360, 720], [780, 1140], [1200, 1500]]) addSoft(1150, y1, 100, y2 - y1, 'water');
+      // база
+      addRect(260, 560, 30, 120); addRect(260, 820, 30, 120);
+      // брёвна и ящики у мостиков
+      addRect(900, 250, 150, 22, 'log'); addRect(920, 560, 22, 120, 'log'); addRect(880, 920, 160, 22, 'log'); addRect(950, 1240, 22, 130, 'log');
+      addRect(1060, 270, 40, 40, 'crate'); addRect(1060, 1190, 40, 40, 'crate'); addRect(1060, 700, 36, 36, 'crate');
+      addRect(560, 640, 120, 30); addRect(560, 830, 120, 30);
+      addRect(600, 300, 24, 140, 'log'); addRect(600, 1060, 24, 140, 'log');
+      // кусты по берегу
+      for (const [x, y, r] of [[1080, 480, 55], [1080, 1020, 55], [1090, 150, 45], [1090, 1350, 45], [700, 420, 60], [700, 1080, 60], [480, 750, 65], [820, 750, 45]]) addBush(x, y, r);
+      for (const [x, y, r] of [[300, 300, 80], [300, 1200, 80], [650, 180, 70], [650, 1320, 70], [800, 600, 55], [800, 900, 55], [440, 520, 60], [440, 980, 60], [1000, 110, 60], [1000, 1390, 60], [150, 420, 55], [150, 1080, 55]]) addTree(x, y, r);
+      return { spawnX: 140, flags: [{ name: 'A', x: 1200, y: 330 }, { name: 'B', x: 1200, y: 750 }, { name: 'C', x: 1200, y: 1170 }] };
+    },
+  },
+  windfall: {
+    name: 'Бурелом', desc: 'Густой лес с поваленными деревьями: брёвна держат шары, но через них видно.',
+    w: 2400, h: 1500, theme: 'forest', ground: 'windfall',
+    build() {
+      addRect(260, 560, 30, 120); addRect(260, 820, 30, 120);
+      for (const [x, y, w, h] of [[400, 250, 170, 24], [380, 1226, 170, 24], [560, 590, 24, 140], [560, 770, 24, 140], [740, 350, 210, 26], [740, 1124, 210, 26],
+        [830, 690, 26, 120], [980, 520, 150, 24], [980, 956, 150, 24], [1100, 380, 24, 120], [1100, 1000, 24, 120], [700, 860, 120, 22], [700, 618, 120, 22], [1150, 740, 100, 22]]) addRect(x, y, w, h, 'log');
+      // охотничья избушка-развалина
+      wallH(140, 860, 1000, [], 'plank', 12); wallV(860, 152, 260, [[190, 240]], 'plank', 12);
+      wallH(1348, 860, 1000, [], 'plank', 12); wallV(860, 1240, 1348, [[1260, 1310]], 'plank', 12);
+      addRect(1020, 700, 40, 40, 'crate');
+      for (const [x, y, r] of [[200, 150, 75], [200, 1350, 75], [480, 430, 65], [480, 1070, 65], [660, 230, 70], [660, 1270, 70], [920, 620, 55], [920, 880, 55], [1060, 190, 65], [1060, 1310, 65],
+        [340, 760, 60], [760, 520, 50], [760, 980, 50], [1180, 560, 50], [1180, 940, 50], [120, 420, 55], [120, 1080, 55]]) addTree(x, y, r);
+      for (const [x, y, r] of [[600, 470, 45], [600, 1030, 45], [1000, 750, 55], [300, 470, 55], [300, 1030, 55], [880, 420, 40], [880, 1080, 40]]) addBush(x, y, r);
+      return { spawnX: 140, flags: [{ name: 'A', x: 1200, y: 260 }, { name: 'B', x: 1200, y: 840 }, { name: 'C', x: 1200, y: 1240 }] };
+    },
+  },
+  camp: {
+    name: 'Старый лагерь', desc: 'Заброшенный пионерлагерь в лесу: домики, столовая, клуб, палатки, заборы. Лес и CQB вперемешку.',
+    w: 2400, h: 1500, theme: 'forest', ground: 'camp',
+    build() {
+      // столовая (A) и клуб (C) — по центру, с дверями со всех сторон
+      for (const y0 of [190, 1110]) {
+        wallH(y0, 1060, 1200, [[1150, 1200]], 'plank', 14);
+        wallH(y0 + 186, 1060, 1200, [[1150, 1200]], 'plank', 14);
+        wallV(1060, y0 + 14, y0 + 186, [[y0 + 66, y0 + 134]], 'plank', 14);
+        addRect(1130, y0 + 70, 40, 40, 'crate');
+      }
+      // домики
+      cabin(560, 220, 170, 130, 'e'); cabin(560, 1150, 170, 130, 'e');
+      cabin(330, 640, 140, 220, 'e');
+      // палатки и заборы у площади
+      addRect(860, 580, 70, 50, 'tent'); addRect(860, 870, 70, 50, 'tent');
+      addSoft(960, 470, 10, 170, 'fence'); addSoft(960, 860, 10, 170, 'fence');
+      addSoft(640, 470, 200, 10, 'fence'); addSoft(640, 1030, 200, 10, 'fence');
+      // площадь с флагштоком (B)
+      addRect(1185, 735, 30, 30, 'crate');
+      addRect(1040, 660, 22, 60, 'log'); addRect(1040, 790, 22, 60, 'log');
+      addRect(260, 560, 30, 120); addRect(260, 820, 30, 120);
+      for (const [x, y, r] of [[130, 150, 80], [130, 1350, 80], [420, 110, 70], [420, 1390, 70], [880, 110, 65], [880, 1390, 65], [760, 470, 55], [760, 1030, 55], [520, 560, 50], [520, 940, 50]]) addTree(x, y, r);
+      for (const [x, y, r] of [[300, 420, 50], [300, 1080, 50], [780, 330, 45], [780, 1170, 45], [980, 420, 40], [980, 1080, 40]]) addBush(x, y, r);
+      return { spawnX: 140, flags: [{ name: 'A', x: 1200, y: 283 }, { name: 'B', x: 1200, y: 750 }, { name: 'C', x: 1200, y: 1203 }] };
     },
   },
   cqb: {
@@ -195,7 +271,7 @@ function buildNav() {
   blocked = new Uint8Array(COLS * ROWS);
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const x = c * CELL + CELL / 2, y = r * CELL + CELL / 2;
-    if (OBST.some(o => pointInRect(x, y, o, UNIT_R + 2))) blocked[r * COLS + c] = 1;
+    if (OBST.some(o => pointInRect(x, y, o, UNIT_R + 2)) || SOFT.some(o => pointInRect(x, y, o, UNIT_R + 2))) blocked[r * COLS + c] = 1;
   }
 }
 function cellOf(x, y) { return [clamp(Math.floor(x / CELL), 0, COLS - 1), clamp(Math.floor(y / CELL), 0, ROWS - 1)]; }
@@ -257,6 +333,9 @@ const SUN = { x: 0.5, y: 0.7 };
 function heightOf(o) {
   if (o.type === 'crate') return 34;
   if (o.type === 'tree') return 0;
+  if (o.type === 'log') return 18;
+  if (o.type === 'plank') return 56;
+  if (o.type === 'tent') return 44;
   return MAP && MAP.theme === 'cqb' ? 90 : 60;
 }
 function hull(pts) {
@@ -387,6 +466,37 @@ function paintGround() {
     g.font = 'bold 54px system-ui'; g.fillStyle = 'rgba(255,255,255,.07)';
     [['1', 320, 240], ['2', 560, 240], ['3', 320, 900], ['4', 560, 900]].forEach(([t, x, y]) => { g.fillText(t, x, y); g.fillText(t, W - x, y); });
   }
+  // особенности лесных карт
+  if (MAP.ground === 'windfall') {
+    scatter(g, 2500, 0, 0, W, H, (x, y) => { g.strokeStyle = `rgba(${rand(70, 110) | 0},${rand(50, 70) | 0},30,.45)`; g.lineWidth = 1; g.beginPath(); const a = rand(0, 6); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * rand(4, 12), y + Math.sin(a) * rand(4, 12)); g.stroke(); });
+    scatter(g, 60, 0, 0, W, H, (x, y) => { const r = rand(40, 120), gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(20,25,12,.25)'); gr.addColorStop(1, 'rgba(20,25,12,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); });
+  }
+  if (MAP.ground === 'camp') {
+    const pg = g.createRadialGradient(W / 2, cy, 40, W / 2, cy, 190);
+    pg.addColorStop(0, 'rgba(140,118,82,.75)'); pg.addColorStop(1, 'rgba(140,118,82,0)');
+    g.fillStyle = pg; g.beginPath(); g.arc(W / 2, cy, 190, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(140,118,82,.45)'; g.lineWidth = 34; g.lineCap = 'round';
+    for (const [x1, y1, x2, y2] of [[W / 2, cy, W / 2, 380], [W / 2, cy, W / 2, H - 380], [W / 2, cy, 730, 285], [W / 2, cy, W - 730, 285], [W / 2, cy, 730, H - 285], [W / 2, cy, W - 730, H - 285], [W / 2, cy, 470, cy], [W / 2, cy, W - 470, cy]]) { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); }
+    // асфальт старых дорожек внутри столовой и клуба
+    g.fillStyle = 'rgba(90,82,70,.8)';
+    for (const y0 of [190, 1110]) g.fillRect(1060, y0, 280, 200);
+  }
+  for (const o of SOFT) if (o.kind === 'water') {
+    g.fillStyle = 'rgba(70,55,35,.7)'; g.fillRect(o.x - 14, o.y, o.w + 28, o.h);       // глинистый берег
+    const wg = g.createLinearGradient(o.x, 0, o.x + o.w, 0);
+    wg.addColorStop(0, '#2c4440'); wg.addColorStop(0.5, '#365a5a'); wg.addColorStop(1, '#2c4440');
+    g.fillStyle = wg; g.fillRect(o.x, o.y, o.w, o.h);
+    g.strokeStyle = 'rgba(200,230,230,.12)'; g.lineWidth = 1.5;
+    for (let y = o.y + 8; y < o.y + o.h; y += rand(14, 30)) { g.beginPath(); const x = o.x + rand(10, o.w - 40); g.moveTo(x, y); g.quadraticCurveTo(x + 15, y - 4, x + rand(20, 35), y); g.stroke(); }
+  }
+  if (MAP.ground === 'ravine') {
+    // мостики из досок через разрывы ручья
+    for (const [y1, y2] of [[300, 360], [720, 780], [1140, 1200]]) {
+      g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(1134, y1 + 6, 132, y2 - y1);
+      for (let x = 1136; x < 1264; x += 16) { g.fillStyle = `rgb(${rand(110, 135) | 0},${rand(82, 98) | 0},${rand(52, 62) | 0})`; g.fillRect(x, y1, 14, y2 - y1); }
+      g.fillStyle = '#4a3522'; g.fillRect(1132, y1 - 4, 136, 5); g.fillRect(1132, y2 - 1, 136, 5);
+    }
+  }
   // базы (мертвятники)
   const bw = MAP.baseW;
   SPAWNS.forEach((sp, t) => {
@@ -416,6 +526,18 @@ function paintGround() {
   g.fillStyle = 'rgba(0,0,0,.28)';
   for (const b of BUSHES) { g.beginPath(); g.ellipse(b.x + 12, b.y + 16, b.r, b.r * 0.9, 0, 0, Math.PI * 2); g.fill(); }
   g.restore();
+  // заборы: столбики и сетка
+  for (const o of SOFT) if (o.kind === 'fence') {
+    const vert = o.h > o.w, len = vert ? o.h : o.w;
+    g.strokeStyle = 'rgba(190,190,180,.55)'; g.lineWidth = 1;
+    for (let k = 0; k <= len; k += 6) {
+      g.beginPath();
+      if (vert) { g.moveTo(o.x, o.y + k); g.lineTo(o.x + o.w, o.y + k + 6); } else { g.moveTo(o.x + k, o.y); g.lineTo(o.x + k + 6, o.y + o.h); }
+      g.stroke();
+    }
+    g.fillStyle = '#5a5a55';
+    for (let k = 0; k <= len; k += 40) { if (vert) g.fillRect(o.x - 1, o.y + k - 3, o.w + 2, 6); else g.fillRect(o.x + k - 3, o.y - 1, 6, o.h + 2); }
+  }
   // стволы деревьев (видны, когда крона прозрачна)
   for (const t of TREES) {
     g.fillStyle = '#3b2a1a'; g.beginPath(); g.arc(t.x, t.y, 11, 0, Math.PI * 2); g.fill();
@@ -438,7 +560,7 @@ function loadMap(id) {
   const m = MAPS[id] || MAPS.forest;
   MAP = m;
   WORLD.w = m.w; WORLD.h = m.h;
-  OBST.length = 0; BUSHES.length = 0; TREES.length = 0;
+  OBST.length = 0; BUSHES.length = 0; TREES.length = 0; SOFT.length = 0;
   const info = m.build();
   m.baseW = info.spawnX * 2 + (m.theme === 'cqb' ? 0 : -20);
   SPAWNS[0].x = info.spawnX; SPAWNS[1].x = WORLD.w - info.spawnX;
