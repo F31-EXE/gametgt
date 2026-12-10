@@ -698,9 +698,9 @@ function onGameEvent(e) {
     case 'hit':
       for (let i = 0; i < 14; i++) G.fx.push({ kind: 'spark', x: e.x, y: e.y, vx: rand(-160, 160), vy: rand(-160, 160), t: 0, life: rand(0.3, 0.5) });
       G.fx.push({ kind: 'ring', x: e.x, y: e.y, t: 0, life: 0.4, r: 40 });
-      if (mine(e.victim)) { G.shake = 8; playSound('hit', undefined, 0, 1); }
-      else playSound('hit', e.x, e.y, 0.7);
-      if (mine(e.shooter)) { G.hitMark = 0.25; playSound('hitConfirm', undefined, 0, 0.8); }
+      if (mine(e.victim)) { G.shake = 8; playSound('hitMe', undefined, 0, 1); }
+      else if (mine(e.shooter)) { G.hitMark = 0.25; playSound('hitConfirm', undefined, 0, 0.9); }
+      else playSound('hit', e.x, e.y, 0.8);
       break;
     case 'dash':
       for (let i = 0; i < 12; i++) G.fx.push({ kind: 'puff', x: e.x + rand(-8, 8), y: e.y + rand(-8, 8), vx: -Math.cos(e.a) * rand(40, 120) + rand(-30, 30), vy: -Math.sin(e.a) * rand(40, 120) + rand(-30, 30), t: 0, life: rand(0.4, 0.7), r: rand(5, 9) });
