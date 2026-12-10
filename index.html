@@ -70,6 +70,10 @@
   kbd { background:#2a3024; border:1px solid #3b4433; border-radius:4px; padding:1px 6px; font-size:12px; color:var(--text); }
   .vol { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; }
   .hidden { display:none !important; }
+  #menuBtn { position:fixed; left:12px; top:12px; z-index:9; width:44px; height:44px; border-radius:10px; border:2px solid #3b4433; background:rgba(10,12,8,.8); color:#fff; font-size:22px; cursor:pointer; }
+  #menuBtn:hover { border-color:var(--tgt); }
+  #pauseMenu { display:flex; align-items:center; justify-content:center; background:rgba(8,10,7,.7); backdrop-filter:blur(2px); }
+  #pauseMenu .box { text-align:center; display:flex; flex-direction:column; gap:12px; min-width:280px; }
   #endText { font-size:16px; line-height:1.7; }
   #endText table { margin:10px auto; border-collapse:collapse; }
   #endText td { padding:3px 10px; text-align:left; }
@@ -153,6 +157,16 @@
       <kbd>F</kbd> фонарь · <kbd>E</kbd> (держать) заложить / разминировать · <kbd>Пробел</kbd> (когда «хит») — в мертвятник · <kbd>Esc</kbd> пауза, в паузе <kbd>M</kbd> — в меню.
       На телефоне — два стика и кнопки на экране.
     </div>
+  </div>
+</div>
+
+<button id="menuBtn" class="hidden" title="Меню (Esc)">☰</button>
+<div id="pauseMenu" class="overlay hidden">
+  <div class="box panel">
+    <h1 style="font-size:32px">Пауза</h1>
+    <p class="sub" id="pauseNote" style="margin:0"></p>
+    <button class="btn main" id="resumeBtn">Продолжить</button>
+    <button class="btn" id="endMatchBtn">Завершить матч</button>
   </div>
 </div>
 

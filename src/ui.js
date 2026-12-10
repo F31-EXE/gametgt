@@ -268,11 +268,27 @@ function startMatchUI() {
   audioUnlock();
 }
 function togglePause() {
-  if (!G) return;
+  if (!G || G.demo || G.over) return;
   if (NET.role === 'solo') G.paused = !G.paused;
   else G.pauseView = !G.pauseView;   // онлайн мир не останавливается
+  const on = G.paused || G.pauseView;
+  $('pauseMenu').classList.toggle('hidden', !on);
+  $('pauseNote').textContent = NET.role === 'solo' ? 'Игра остановлена' : 'Онлайн-матч идёт дальше, пока вы в меню';
+  $('endMatchBtn').textContent = NET.role === 'client' ? 'Покинуть матч' : NET.role === 'host' ? 'Завершить матч для всех' : 'Завершить матч';
+  mouse.down = false;
+}
+// кнопка «Завершить матч»: в одиночке и у хоста — итоги по текущему счёту, у гостя — выход
+function finishMatch() {
+  $('pauseMenu').classList.add('hidden');
+  if (!G || G.demo) return;
+  if (NET.role === 'client') { quitToMenu('Вы покинули матч'); return; }
+  if (G.over) return;
+  G.paused = false; G.pauseView = false;
+  const w = G.obj && G.obj.kind !== 'ctf' && G.obj.kind !== 'range' ? -1 : G.score[0] > G.score[1] ? 0 : G.score[1] > G.score[0] ? 1 : -1;
+  endGame(G.obj && G.obj.kind === 'range' ? 0 : w);
 }
 function quitToMenu(msg) {
+  $('pauseMenu').classList.add('hidden');
   if (NET.role === 'host' && G && !G.demo && !G.over) { endGame(-1); return; } // хост завершает раунд для всех
   if (NET.role === 'client' && G && !G.demo) { leaveNet(); UI.tab = 'coop'; }
   G = null;
@@ -284,6 +300,7 @@ function quitToMenu(msg) {
 }
 function onMatchEnd(res) {
   if (G) G.over = true;
+  $('pauseMenu').classList.add('hidden');
   const myTeamNow = G && G.player ? G.player.team : 0;
   const result = res.range ? 'Стрельбище' : res.winner === -1 ? 'Ничья' : res.winner === myTeamNow ? 'Победа' : 'Поражение';
   $('endTitle').textContent = res.range ? '🎯 Стрельбище' : result === 'Победа' ? (res.versus ? `Победа ${['оранжевых', 'синих'][res.winner]}!` : 'Победа TGT!') : result === 'Поражение' ? (res.versus ? `Победа ${['оранжевых', 'синих'][res.winner]}` : 'Поражение') : 'Ничья';
@@ -306,6 +323,9 @@ function onMatchEnd(res) {
 // ---------------------------------------------------------------------
 for (const b of document.querySelectorAll('.tab')) b.onclick = () => { playSound('ui'); setTab(b.dataset.tab); };
 $('playBtn').onclick = startSolo;
+$('menuBtn').onclick = () => { playSound('ui'); togglePause(); };
+$('resumeBtn').onclick = () => togglePause();
+$('endMatchBtn').onclick = () => finishMatch();
 $('rangeBtn').onclick = startRange;
 $('hostBtn').onclick = () => { PROFILE.name = $('nameInput').value.trim().slice(0, 16); saveProfile(); hostCoop(); };
 $('joinBtn').onclick = () => {
@@ -363,6 +383,7 @@ function loop(now) {
     else if (G) G.events.length = 0;
   }
   if (G) { updateCosmetic(dt); updateAmbience(dt); render(); }
+  $('menuBtn').classList.toggle('hidden', !inGame());
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
