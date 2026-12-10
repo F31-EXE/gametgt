@@ -46,7 +46,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'KeyV') oneShot.nadeSmoke = true;
   if (e.code === 'KeyF') oneShot.light = true;
   if (e.code === 'Space') { e.preventDefault(); oneShot.giveUp = true; }
-  if (e.code === 'KeyM' && (G.paused || G.pauseView)) quitToMenu();
+  if (e.code === 'KeyM' && (G.paused || G.pauseView)) finishMatch();
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 canvas.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
@@ -90,7 +90,6 @@ function touchButtons() {
   const list = [['R', 'reload'], ['Q', 'ability'], ['X', 'swap'], ['G', 'nadeFlash'], ['V', 'nadeSmoke'], ['F', 'light'], ['E', 'use']];
   const top = VW < 760 ? 14 + Math.min(130, VW * 0.3) * WORLD.h / WORLD.w + r + 24 : VH * 0.22;
   const out = list.map(([label, act], i) => ({ label, act, r, x: x - (i % 2) * gap, y: top + Math.floor(i / 2) * gap }));
-  out.push({ label: '⏸', act: 'pause', r: r * 0.8, x: VW / 2 + 240, y: 40 });
   out.push({ label: '✋', act: 'giveUp', r, x: VW / 2, y: VH / 2 + 90, onlyDown: true });
   return out;
 }
@@ -108,7 +107,6 @@ canvas.addEventListener('touchstart', e => {
       else oneShot[btn.act] = true;
       continue;
     }
-    if (G.paused || G.pauseView) { quitToMenu(); return; }
     if (p.x < VW * 0.45 && !TOUCH.move) TOUCH.move = { id: t.identifier, ox: p.x, oy: p.y, x: p.x, y: p.y };
     else if (!TOUCH.aim) TOUCH.aim = { id: t.identifier, ox: p.x, oy: p.y, x: p.x, y: p.y };
   }
@@ -952,11 +950,7 @@ function drawHUD() {
     ctx.fillStyle = '#fff'; ctx.font = 'bold 24px system-ui';
     ctx.fillText(P.outT === Infinity ? 'Вы выбыли. Команда продолжает бой…' : `Мертвятник… выход через ${P.outT.toFixed(1)} с`, VW / 2, VH / 2);
   }
-  if (G.paused || G.pauseView) {
-    ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(0, 0, VW, VH);
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 36px system-ui'; ctx.fillText('ПАУЗА', VW / 2, VH / 2);
-    ctx.font = '16px system-ui'; ctx.fillText(NET.role === 'solo' ? 'Esc — продолжить · M — выйти в меню' : 'Онлайн: игра идёт дальше. Esc — вернуться · M — выйти в меню', VW / 2, VH / 2 + 30);
-  }
+
 }
 
 function drawMinimap() {
