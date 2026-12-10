@@ -139,7 +139,7 @@ function inviteLink() { return location.origin + location.pathname + '?join=' + 
 // ---------------------------------------------------------------------
 //  Хост: лобби
 // ---------------------------------------------------------------------
-function lobbyErrors() { return validateRoster(NET.players.map(p => ({ fid: p.fid, loadout: p.loadout, name: p.name })), SETTINGS); }
+function lobbyErrors() { return validateRoster(NET.players.map(p => ({ fid: p.fid, loadout: p.loadout, name: p.name, team: p.team || 0 })), SETTINGS); }
 function hostBroadcastLobby() {
   if (NET.role !== 'host') return;
   NET.transport.broadcast({ t: 'lobby', players: NET.players, cfg: SETTINGS, errors: lobbyErrors() });
@@ -151,7 +151,8 @@ function hostSetMyPick(fid, loadout) {
 }
 // хост решает конфликты: кто пришёл позже, тот меняет занятого бойца и оружие сверх лимита
 function resolvePick(p) {
-  const others = NET.players.filter(x => x !== p);
+  // конфликтуют только игроки одной команды (в PvP у каждой команды свои лимиты)
+  const others = NET.players.filter(x => x !== p && (!SETTINGS.versus || (x.team || 0) === (p.team || 0)));
   if (others.some(x => x.fid === p.fid)) {
     const free = FIGHTER_ORDER.find(f => !others.some(x => x.fid === f));
     if (free) { p.fid = free; p.loadout = sanitizeLoadout(defaultLoadout(free), SETTINGS.budget); }
@@ -159,15 +160,19 @@ function resolvePick(p) {
   const used = cls => others.filter(x => WEAPONS[x.loadout.weapon].cls === cls).length;
   if (used(WEAPONS[p.loadout.weapon].cls) >= classLimit(SETTINGS.limits, WEAPONS[p.loadout.weapon].cls)) {
     const w = WEAPON_ORDER.find(id => used(WEAPONS[id].cls) < classLimit(SETTINGS.limits, WEAPONS[id].cls)) || 'm4';
-    p.loadout = sanitizeLoadout({ weapon: w, upgrades: p.loadout.upgrades }, SETTINGS.budget);
+    p.loadout = sanitizeLoadout(Object.assign({}, p.loadout, { weapon: w }), SETTINGS.budget);
   }
+  if ((p.loadout.gear || []).includes('shield') && others.filter(x => (x.loadout.gear || []).includes('shield')).length >= classLimit(SETTINGS.limits, 'shield'))
+    p.loadout = sanitizeLoadout(Object.assign({}, p.loadout, { gear: p.loadout.gear.filter(g => g !== 'shield') }), SETTINGS.budget);
 }
 function hostOnData(pid, m) {
   let p = NET.players.find(x => x.pid === pid);
   if (m.t === 'hello') {
     if (G && !G.demo && !G.over) { NET.transport.send(pid, { t: 'kick', reason: 'Матч уже идёт, дождитесь конца раунда' }); return; }
     if (NET.players.length >= 9) { NET.transport.send(pid, { t: 'kick', reason: 'Лобби заполнено' }); return; }
-    p = { pid, name: String(m.name || 'Боец').slice(0, 16), fid: FIGHTERS[m.fid] ? m.fid : 'koyot', loadout: sanitizeLoadout(m.loadout, SETTINGS.budget), ready: false, host: false };
+    // в PvP новичок идёт в команду, где меньше людей
+    const t1 = NET.players.filter(x => x.team === 1).length, t0 = NET.players.length - t1;
+    p = { pid, name: String(m.name || 'Боец').slice(0, 16), fid: FIGHTERS[m.fid] && m.fid !== 'vip' ? m.fid : 'koyot', loadout: sanitizeLoadout(m.loadout, SETTINGS.budget), ready: false, host: false, team: SETTINGS.versus && t1 < t0 ? 1 : 0 };
     NET.players.push(p);
     resolvePick(p);
     NET.transport.send(pid, { t: 'welcome', pid });
@@ -183,6 +188,8 @@ function hostOnData(pid, m) {
     p.name = String(m.name || p.name).slice(0, 16);
     resolvePick(p);
     hostBroadcastLobby();
+  } else if (m.t === 'team') {
+    p.team = m.v ? 1 : 0; p.ready = false; resolvePick(p); hostBroadcastLobby();
   } else if (m.t === 'ready') {
     p.ready = !!m.v; hostBroadcastLobby();
   } else if (m.t === 'in' && G && !G.demo) {
@@ -192,7 +199,8 @@ function hostOnData(pid, m) {
     // одиночные нажатия копим до следующего кадра, чтобы не потерять
     u.input.mx = clamp(+i.mx || 0, -1, 1); u.input.my = clamp(+i.my || 0, -1, 1);
     u.input.ax = +i.ax || u.x; u.input.ay = +i.ay || u.y; u.input.fire = !!i.fire;
-    u.input.reload = u.input.reload || !!i.reload; u.input.ability = u.input.ability || !!i.ability; u.input.giveUp = u.input.giveUp || !!i.giveUp;
+    for (const k of ['reload', 'ability', 'giveUp', 'swap', 'nadeFlash', 'nadeSmoke', 'light']) u.input[k] = u.input[k] || !!i[k];
+    u.input.use = !!i.use;
   }
 }
 function hostPlayerLeft(pid) {
@@ -209,7 +217,7 @@ function hostStartMatch() {
   const errors = lobbyErrors();
   if (errors.length) { NET.status = 'Не получится начать: ' + errors.join('; '); refreshLobbyUI(); return false; }
   if (NET.players.some(p => !p.ready)) { NET.status = 'Не все игроки нажали «Готов»'; refreshLobbyUI(); return false; }
-  const humans = NET.players.map(p => ({ pid: p.pid, fid: p.fid, loadout: p.loadout, name: p.name }));
+  const humans = NET.players.map(p => ({ pid: p.pid, fid: p.fid, loadout: p.loadout, name: p.name, team: p.team || 0 }));
   newGame(humans, SETTINGS);
   NET.transport.broadcast({ t: 'start', cfg: G.cfg, roster: G.roster });
   for (const p of NET.players) p.ready = p.host;
@@ -225,10 +233,12 @@ function makeSnapshot() {
     t: 'snap', s: ++NET.seq,
     u: G.units.map(u => [u.id, r1(u.x), r1(u.y), r2(u.angle), Math.round(u.vx), Math.round(u.vy), STATES.indexOf(u.state),
       r1(u.downT), u.outT === Infinity ? -1 : r1(u.outT), r2(u.reviveP), u.ammo, r2(u.reloadT), r1(u.abilityCD), r1(u.buffT), r2(u.dashT),
-      r1(u.camoT), r1(u.leadT), r2(u.suppressT), r2(u.revealT), r2(u.flashT), u.hits, u.outs, u.revives, r1(u.stillT), u.ctrl === 'human' ? 1 : 0]),
+      r1(u.camoT), r1(u.leadT), r2(u.suppressT), r2(u.revealT), r2(u.flashT), u.hits, u.outs, u.revives, r1(u.stillT), u.ctrl === 'human' ? 1 : 0,
+      u.slot, u.light ? 1 : 0, r2(u.blindT), u.reserve === Infinity ? -1 : u.reserve, u.nades.flash, u.nades.smoke, r2(u.useP)]),
     b: G.bullets.map(b => [Math.round(b.x), Math.round(b.y), Math.round(b.vx), Math.round(b.vy), b.team]),
     sm: G.smokes.map(s => [s.id, Math.round(s.x), Math.round(s.y), r1(s.t), s.life]),
-    gr: G.grenades.map(g => [g.kind === 'smoke' ? 1 : 0, Math.round(g.sx), Math.round(g.sy), Math.round(g.tx), Math.round(g.ty), r2(g.t), g.life]),
+    ob: G.obj && G.obj.kind !== 'range' ? G.obj : null,
+    gr: G.grenades.map(g => [['bb', 'smoke', 'flash'].indexOf(g.kind), Math.round(g.sx), Math.round(g.sy), Math.round(g.tx), Math.round(g.ty), r2(g.t), g.life]),
     dc: G.decoys.map(d => [Math.round(d.x), Math.round(d.y), d.team, r1(d.t), d.hp, r2(d.angle)]),
     f: G.flags.map(f => [r1(f.prog), f.owner]),
     sc: G.score, tm: G.time === Infinity ? -1 : r1(G.time), rv: [r1(G.reveal[0]), r1(G.reveal[1])],
@@ -283,6 +293,9 @@ function applySnapshot(m) {
     u.buffT = a[13]; u.dashT = a[14]; u.camoT = a[15]; u.leadT = a[16]; u.suppressT = a[17]; u.revealT = a[18]; u.flashT = a[19];
     u.hits = a[20]; u.outs = a[21]; u.revives = a[22]; u.stillT = a[23];
     u.ctrl = a[24] ? 'human' : 'ai';
+    if (a[25] !== u.slot && u.st1) { u.slot = a[25]; u.st = u.slot ? u.st1 : u.st0; }
+    if (!u.isPlayer || F(u).nvg) u.light = !!a[26];
+    u.blindT = a[27]; u.reserve = a[28] < 0 ? Infinity : a[28]; u.nades = { flash: a[29], smoke: a[30] }; u.useP = a[31];
   }
   G.bullets = m.b.map(b => ({ x: b[0], y: b[1], vx: b[2], vy: b[3], team: b[4] }));
   const old = new Map(G.smokes.map(s => [s.id, s]));
@@ -295,11 +308,12 @@ function applySnapshot(m) {
   });
   G.grenades = m.gr.map(g => {
     const k = Math.min(1, g[5] / g[6]);
-    return { kind: g[0] ? 'smoke' : 'bb', sx: g[1], sy: g[2], tx: g[3], ty: g[4], t: g[5], life: g[6], x: g[1] + (g[3] - g[1]) * k, y: g[2] + (g[4] - g[2]) * k };
+    return { kind: ['bb', 'smoke', 'flash'][g[0]] || 'bb', sx: g[1], sy: g[2], tx: g[3], ty: g[4], t: g[5], life: g[6], x: g[1] + (g[3] - g[1]) * k, y: g[2] + (g[4] - g[2]) * k };
   });
   G.decoys = m.dc.map(d => ({ x: d[0], y: d[1], team: d[2], t: d[3], hp: d[4], angle: d[5], isDecoy: true, state: 'alive', vx: 0, vy: 0 }));
   m.f.forEach((f, i) => { if (G.flags[i]) { G.flags[i].prog = f[0]; G.flags[i].owner = f[1]; } });
   G.score = m.sc; G.time = m.tm < 0 ? Infinity : m.tm; G.reveal = m.rv;
+  G.obj = m.ob || null;
   for (const e of m.ev) onGameEvent(e);
 }
 
@@ -307,12 +321,14 @@ function applySnapshot(m) {
 function clientFrame(dt) {
   const P = G.player, inp = readLocalInput();
   NET.inputT -= dt;
-  NET.pend = NET.pend || { reload: false, ability: false, giveUp: false };
-  NET.pend.reload = NET.pend.reload || inp.reload; NET.pend.ability = NET.pend.ability || inp.ability; NET.pend.giveUp = NET.pend.giveUp || inp.giveUp;
+  const ONE = ['reload', 'ability', 'giveUp', 'swap', 'nadeFlash', 'nadeSmoke', 'light'];
+  NET.pend = NET.pend || {};
+  for (const k of ONE) NET.pend[k] = NET.pend[k] || inp[k];
+  if (inp.light && !F(P).nvg) P.light = !P.light;   // фонарь щёлкает сразу, не дожидаясь хоста
   if (NET.inputT <= 0) {
     NET.inputT = INPUT_RATE;
     netSend({ t: 'in', i: Object.assign({}, inp, NET.pend) });
-    NET.pend = { reload: false, ability: false, giveUp: false };
+    NET.pend = {};
   }
   for (const u of G.units) {
     if (u.tx === undefined) continue;

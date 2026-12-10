@@ -8,7 +8,10 @@
   :root { --tgt:#ff8a1f; --enemy:#3fa0ff; --bg:#11140f; --panel:rgba(14,18,12,.9); --line:#2c3326; --text:#e8eadf; --muted:#9aa18c; --ok:#7dff8a; --bad:#ff6b5b; }
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
-  canvas { display:block; cursor:crosshair; }
+  canvas { display:block; cursor:crosshair; touch-action:none; }
+  .stbl { border-collapse:collapse; width:100%; font-size:13px; }
+  .stbl td { padding:5px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .stbl .bar { min-width:90px; }
   button, input, select { font:inherit; color:inherit; }
   .overlay { position:fixed; inset:0; z-index:10; overflow:auto; }
   .overlay.hidden { display:none; }
@@ -82,8 +85,10 @@
 
     <div class="tabs">
       <button class="tab" data-tab="solo">Одиночная игра</button>
-      <button class="tab" data-tab="coop">Кооп онлайн</button>
+      <button class="tab" data-tab="coop">Онлайн: кооп и PvP</button>
+      <button class="tab" data-tab="profile">Профиль</button>
     </div>
+    <div id="profileBox" class="hidden"></div>
 
     <!-- кооп: создать / подключиться / лобби -->
     <div id="coopBox" class="panel lobby hidden">
@@ -112,13 +117,17 @@
       <div class="status" id="netStatus"></div>
     </div>
 
+    <div id="loadoutBox">
     <h2>Боец <small id="fighterHint"></small></h2>
     <div class="grid fighters" id="fighterGrid"></div>
 
     <h2>Оружие <small id="limitHint"></small></h2>
     <div class="grid weapons" id="weaponGrid"></div>
 
-    <h2>Тюнинг <small class="budget" id="budgetLabel"></small></h2>
+    <h2>Второе оружие и снаряжение</h2>
+    <div class="grid weapons" id="gearGrid"></div>
+
+    <h2>Тюнинг основного <small class="budget" id="budgetLabel"></small></h2>
     <div class="row">
       <div class="grid ups" id="upgradeGrid" style="flex:2;min-width:300px"></div>
       <div class="panel stats" id="statsBox"></div>
@@ -127,9 +136,12 @@
     <h2>Настройки матча <small id="settingsHint"></small></h2>
     <div class="settings" id="settings"></div>
     <p class="desc" id="modeDesc"></p>
+    </div>
 
     <div class="actions">
       <button class="btn main" id="playBtn">▶ В БОЙ</button>
+      <button class="btn" id="rangeBtn">🎯 Стрельбище</button>
+      <button class="btn hidden" id="teamBtn">Сменить команду</button>
       <button class="btn main hidden" id="startCoopBtn">▶ НАЧАТЬ МАТЧ</button>
       <button class="btn main hidden" id="readyBtn">Готов</button>
       <label class="vol">Громкость <input type="range" id="volume" min="0" max="1" step="0.05"></label>
@@ -137,7 +149,9 @@
 
     <div class="controls">
       <kbd>W A S D</kbd> движение · <kbd>Мышь</kbd> прицел · <kbd>ЛКМ</kbd> огонь · <kbd>ПКМ</kbd> прицеливание (обзор дальше) ·
-      <kbd>R</kbd> перезарядка · <kbd>Q</kbd> способность · <kbd>Пробел</kbd> (когда «хит») — в мертвятник · <kbd>Esc</kbd> пауза, в паузе <kbd>M</kbd> — в меню
+      <kbd>R</kbd> перезарядка · <kbd>Q</kbd> способность · <kbd>X</kbd> / <kbd>1</kbd> <kbd>2</kbd> сменить оружие · <kbd>G</kbd> свето-шумовая · <kbd>V</kbd> дым ·
+      <kbd>F</kbd> фонарь · <kbd>E</kbd> (держать) заложить / разминировать · <kbd>Пробел</kbd> (когда «хит») — в мертвятник · <kbd>Esc</kbd> пауза, в паузе <kbd>M</kbd> — в меню.
+      На телефоне — два стика и кнопки на экране.
     </div>
   </div>
 </div>

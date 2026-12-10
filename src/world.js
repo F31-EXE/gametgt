@@ -55,6 +55,12 @@ const OBST = [];
 const BUSHES = [];
 const TREES = [];
 const SOFT = [];   // мешают пройти, но не стрелять и не смотреть: ручей, забор
+const LAMPS = [];  // источники света (бункер): { x, y, r }
+const STAIRS = []; // лестницы между этажами: { a: {x,y}, b: {x,y} }
+const REGIONS = []; // второй этаж: прямоугольники { x, y, w, h }
+const ICE = [];    // лёд — скользко
+const RANGE_TARGETS = []; // мишени стрельбища
+const LOW_TYPES = new Set(['log', 'low']);   // низкие укрытия: держат шары, но через них видно
 let FLAG_DEFS = [];
 let MAP = null;
 function addRect(x, y, w, h, type = 'wall') {
@@ -71,6 +77,13 @@ function addTree(x, y, r) {
   TREES.push({ x, y, r, h: 130 });
   if (Math.abs(x - WORLD.w / 2) > 1) TREES.push({ x: WORLD.w - x, y, r: r * rand(0.9, 1.1), h: 130 });
 }
+function addLamp(x, y, r) { LAMPS.push({ x, y, r }); if (Math.abs(x - WORLD.w / 2) > 1) LAMPS.push({ x: WORLD.w - x, y, r }); }
+function addStairs(ax, ay, bx, by) {
+  STAIRS.push({ a: { x: ax, y: ay }, b: { x: bx, y: by } });
+  if (Math.abs(ax - WORLD.w / 2) > 1) STAIRS.push({ a: { x: WORLD.w - ax, y: ay }, b: { x: WORLD.w - bx, y: by } });
+}
+function regionOf(x, y) { for (let i = 0; i < REGIONS.length; i++) { const r = REGIONS[i]; if (x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h) return i + 1; } return 0; }
+function onIce(x, y) { return ICE.some(r => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h); }
 function addSoft(x, y, w, h, kind) {
   SOFT.push({ x, y, w, h, kind });
   if (Math.abs(x + w / 2 - WORLD.w / 2) > 1) SOFT.push({ x: WORLD.w - x - w, y, w, h, kind });
@@ -193,6 +206,83 @@ const MAPS = {
       for (const [x, y, r] of [[130, 150, 80], [130, 1350, 80], [420, 110, 70], [420, 1390, 70], [880, 110, 65], [880, 1390, 65], [760, 470, 55], [760, 1030, 55], [520, 560, 50], [520, 940, 50]]) addTree(x, y, r);
       for (const [x, y, r] of [[300, 420, 50], [300, 1080, 50], [780, 330, 45], [780, 1170, 45], [980, 420, 40], [980, 1080, 40]]) addBush(x, y, r);
       return { spawnX: 140, flags: [{ name: 'A', x: 1200, y: 283 }, { name: 'B', x: 1200, y: 750 }, { name: 'C', x: 1200, y: 1203 }] };
+    },
+  },
+  winter: {
+    name: 'Зимний лес', desc: 'Заснеженный лес и замёрзшее озеро в центре: на льду скользко, бойца заносит.',
+    w: 2400, h: 1500, theme: 'forest', style: 'winter',
+    build() {
+      ICE.push({ x: 960, y: 560, w: 480, h: 380 });
+      addRect(260, 560, 30, 120); addRect(260, 820, 30, 120);
+      addRect(430, 300, 150, 26); addRect(430, 1174, 150, 26);
+      for (const [x, y, w, h] of [[700, 420, 24, 150], [700, 930, 24, 150], [880, 300, 160, 24], [880, 1176, 160, 24], [900, 520, 22, 90], [900, 890, 22, 90]]) addRect(x, y, w, h, 'log');
+      addRect(560, 700, 44, 44, 'crate'); addRect(1060, 250, 40, 40, 'crate'); addRect(1060, 1210, 40, 40, 'crate');
+      for (const [x, y, r] of [[380, 520, 55], [380, 980, 55], [620, 230, 50], [620, 1270, 50], [1050, 420, 45], [1050, 1080, 45], [820, 750, 55]]) addBush(x, y, r);
+      for (const [x, y, r] of [[120, 180, 80], [120, 1320, 80], [520, 110, 70], [520, 1390, 70], [330, 700, 60], [840, 130, 65], [840, 1370, 65], [1000, 140, 60], [1000, 1360, 60], [620, 600, 55], [620, 900, 55]]) addTree(x, y, r);
+      return { spawnX: 140, flags: [{ name: 'A', x: 1200, y: 260 }, { name: 'B', x: 1200, y: 750 }, { name: 'C', x: 1200, y: 1240 }] };
+    },
+  },
+  factory: {
+    name: 'Завод', desc: 'Заброшенный цех: станки, контейнеры, конвейеры. Средняя дистанция, много укрытий.',
+    w: 2200, h: 1400, theme: 'cqb', style: 'industrial', floors: [[260, 60, 1680, 1280]],
+    build() {
+      wallV(260, 60, 1340, [[300, 390], [655, 745], [1010, 1100]]);
+      wallH(60, 260, 1100); wallH(1324, 260, 1100);
+      wallH(470, 276, 560, [[380, 460]]); wallH(914, 276, 560, [[380, 460]]);
+      for (const [x, y, w, h] of [[380, 150, 170, 60], [380, 1190, 170, 60], [960, 420, 60, 150], [960, 830, 60, 150]]) addRect(x, y, w, h, 'container');
+      for (const [x, y, w, h] of [[620, 230, 100, 70], [620, 1100, 100, 70], [760, 600, 80, 70], [760, 730, 80, 70], [440, 620, 70, 160]]) addRect(x, y, w, h, 'machine');
+      addRect(850, 330, 260, 22, 'low'); addRect(850, 1048, 260, 22, 'low'); addRect(1000, 690, 200, 22, 'low');
+      addRect(1060, 180, 40, 40, 'crate'); addRect(1060, 1180, 40, 40, 'crate'); addRect(600, 470, 36, 36, 'crate'); addRect(600, 894, 36, 36, 'crate');
+      return { spawnX: 110, flags: [{ name: 'A', x: 1100, y: 250 }, { name: 'B', x: 1100, y: 620 }, { name: 'C', x: 1100, y: 1150 }] };
+    },
+  },
+  construction: {
+    name: 'Стройка', desc: 'Недострой: каркас из колонн, песок, леса. Внизу — плита второго этажа, туда ведут лестницы (точка C наверху).',
+    w: 2400, h: 1600, theme: 'cqb', style: 'construction', floors: [[300, 120, 1800, 900]],
+    build() {
+      // второй этаж: отдельная плита, попасть — только по лестницам
+      REGIONS.push({ x: 700, y: 1220, w: 1000, h: 340 });
+      wallH(1220, 700, 1200, [], 'wall', 14); wallH(1546, 700, 1200, [], 'wall', 14);
+      wallV(700, 1234, 1546, [], 'wall', 14);
+      addStairs(620, 1030, 790, 1390);
+      addRect(880, 1290, 40, 40, 'crate'); addRect(980, 1440, 70, 30, 'crate'); addRect(1100, 1300, 30, 30); addRect(840, 1460, 30, 30);
+      // каркас: колонны и куски стен
+      for (const x of [500, 720, 940]) for (const y of [260, 520, 800]) addRect(x, y, 28, 28);
+      wallH(380, 500, 760, [[590, 670]]); wallH(660, 720, 980, [[800, 880]]);
+      wallV(1060, 150, 360, [], 'wall', 16);
+      // песок, плиты, леса
+      for (const [x, y, w, h] of [[340, 300, 80, 50], [340, 760, 80, 50], [820, 900, 100, 44], [1120, 560, 80, 40]]) addRect(x, y, w, h, 'low');
+      addRect(600, 160, 120, 40, 'crate'); addRect(1000, 940, 50, 50, 'crate');
+      addSoft(440, 980, 220, 14, 'scaffold'); addSoft(830, 140, 14, 120, 'scaffold');
+      return { spawnX: 140, flags: [{ name: 'A', x: 1200, y: 250 }, { name: 'B', x: 1200, y: 760 }, { name: 'C', x: 1200, y: 1390 }] };
+    },
+  },
+  bunker: {
+    name: 'Бункер', desc: 'Подземные коридоры без солнца: темно, светят только лампы и фонари.',
+    w: 2000, h: 1200, theme: 'cqb', style: 'bunker', dark: true, floors: [[0, 0, 2000, 1200]],
+    build() {
+      const T = 24;
+      wallV(220, 0, 1200, [[540, 660]], 'wall', T);
+      wallH(300, 244, 1000, [[400, 490], [760, 850]], 'wall', T);
+      wallH(876, 244, 1000, [[400, 490], [760, 850]], 'wall', T);
+      wallV(600, 324, 876, [[400, 490], [690, 780]], 'wall', T);
+      wallV(500, 0, 300, [[110, 200]], 'wall', T); wallV(500, 900, 1200, [[1000, 1090]], 'wall', T);
+      for (const [x, y, w, h] of [[330, 120, 50, 40], [330, 1040, 50, 40], [760, 470, 44, 44], [760, 690, 44, 44], [980, 560, 40, 60], [880, 160, 60, 30], [880, 1010, 60, 30]]) addRect(x, y, w, h, 'crate');
+      addRect(700, 580, 22, 120, 'low');
+      for (const [x, y, r] of [[110, 600, 150], [360, 150, 150], [360, 1050, 150], [800, 150, 160], [800, 1050, 160], [420, 590, 140], [800, 590, 170], [1000, 590, 170], [1000, 150, 150], [1000, 1050, 150]]) addLamp(x, y, r);
+      return { spawnX: 100, flags: [{ name: 'A', x: 1000, y: 150 }, { name: 'B', x: 1000, y: 590 }, { name: 'C', x: 1000, y: 1050 }] };
+    },
+  },
+  range: {
+    name: 'Стрельбище', desc: 'Мишени на 3 дорожках, 60 секунд.', w: 1600, h: 900, theme: 'forest', style: 'forest',
+    build() {
+      RANGE_TARGETS.length = 0;
+      for (const [x, y, w, h] of [[250, 290, 1250, 20], [250, 590, 1250, 20]]) OBST.push({ x, y, w, h, type: 'low' });
+      OBST.push({ x: 1540, y: 0, w: 60, h: 900, type: 'wall' });
+      OBST.push({ x: 230, y: 60, w: 24, h: 200, type: 'wall' }, { x: 230, y: 640, w: 24, h: 200, type: 'wall' });
+      for (const [lane, y] of [[0, 150], [1, 450], [2, 750]]) for (const x of [420, 680, 940, 1200, 1450]) RANGE_TARGETS.push({ x, y, baseY: y, far: x >= 1200, move: lane === 1 && x >= 940 ? 70 : 0 });
+      for (const [x, y, r] of [[1560, 100, 70], [1560, 800, 70], [80, 120, 60], [80, 780, 60]]) TREES.push({ x, y, r, h: 130 });
+      return { spawnX: 120, flags: [] };
     },
   },
   cqb: {
@@ -336,6 +426,9 @@ function heightOf(o) {
   if (o.type === 'log') return 18;
   if (o.type === 'plank') return 56;
   if (o.type === 'tent') return 44;
+  if (o.type === 'low') return 22;
+  if (o.type === 'container') return 80;
+  if (o.type === 'machine') return 48;
   return MAP && MAP.theme === 'cqb' ? 90 : 60;
 }
 function hull(pts) {
@@ -380,6 +473,9 @@ function foliageSprite(r, palette, leaves, seed) {
 }
 const BUSH_PAL = ['#1f3518', '#22391a', '#2c4a20', '#365a26', '#41692c', '#4f7a34', '#5f8b3c'];
 const TREE_PAL = ['#16260f', '#1c3013', '#243d18', '#2d4a1d', '#385a24', '#456b2b', '#557d33', '#6a9040'];
+// зимой: тёмная хвоя снизу, снег сверху
+const BUSH_PAL_W = ['#1c2a20', '#243426', '#2f4030', '#8fa1a4', '#c6d3d8', '#e3ecef', '#f6fafc'];
+const TREE_PAL_W = ['#121d16', '#18261b', '#223224', '#2c3f2e', '#9fb1b4', '#cbd7db', '#e7eff2', '#ffffff'];
 
 // ---------------------------------------------------------------------
 //  Земля: текстуры, тропы, запечённые тени
@@ -391,7 +487,59 @@ function paintGround() {
   ground.width = WORLD.w; ground.height = WORLD.h;
   const g = groundCtx = ground.getContext('2d');
   const W = WORLD.w, H = WORLD.h, cy = H / 2;
-  if (MAP.theme === 'forest') {
+  const style = MAP.style || MAP.theme;
+  if (style === 'winter') {
+    // снег: белая основа, голубые тени, следы-тропы, торчащие травинки
+    g.fillStyle = '#dfe6ea'; g.fillRect(0, 0, W, H);
+    scatter(g, 300, 0, 0, W, H, (x, y) => {
+      const r = rand(40, 170), c = [[200, 214, 226], [236, 242, 246], [186, 202, 216]][Math.random() * 3 | 0];
+      const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, `rgba(${c},.5)`); gr.addColorStop(1, `rgba(${c},0)`);
+      g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+    });
+    const sx = SPAWNS[0].x, ex = SPAWNS[1].x;
+    g.lineCap = 'round'; g.strokeStyle = 'rgba(160,172,186,.45)'; g.lineWidth = 34;
+    for (const yy of [cy, 260, H - 260]) { g.beginPath(); g.moveTo(sx, cy); g.bezierCurveTo(600, cy, 700, yy, W / 2, yy); g.bezierCurveTo(W - 700, yy, W - 600, cy, ex, cy); g.stroke(); }
+    scatter(g, 3000, 0, 0, W, H, (x, y) => { g.strokeStyle = `rgba(${rand(70, 110) | 0},${rand(70, 90) | 0},50,.5)`; g.lineWidth = 1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + rand(-3, 3), y - rand(3, 8)); g.stroke(); });
+    scatter(g, 2500, 0, 0, W, H, (x, y) => { g.fillStyle = 'rgba(255,255,255,.9)'; g.fillRect(x, y, 1.5, 1.5); });
+    scatter(g, 120, 0, 0, W, H, (x, y) => {
+      const r = rand(4, 10);
+      g.fillStyle = '#7e8790'; g.beginPath(); g.ellipse(x, y, r, r * 0.7, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#f4f8fa'; g.beginPath(); g.ellipse(x - r * 0.15, y - r * 0.25, r * 0.85, r * 0.45, 0, 0, Math.PI * 2); g.fill();
+    });
+  } else if (style === 'industrial' || style === 'construction' || style === 'bunker') {
+    // снаружи: асфальт / грунт / скальная порода
+    const out = style === 'industrial' ? '#2a2c2e' : style === 'construction' ? '#6b5a44' : '#1b1c1e';
+    g.fillStyle = out; g.fillRect(0, 0, W, H);
+    scatter(g, 8000, 0, 0, W, H, (x, y) => { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${rand(0.03, 0.09)})`; g.fillRect(x, y, rand(1, 3), rand(1, 3)); });
+    if (style === 'construction') scatter(g, 400, 0, 0, W, H, (x, y) => { g.fillStyle = `rgba(${rand(120, 160) | 0},${rand(100, 130) | 0},${rand(70, 90) | 0},.6)`; g.beginPath(); g.ellipse(x, y, rand(2, 6), rand(1, 4), rand(0, 3), 0, Math.PI * 2); g.fill(); });
+    const floorCol = style === 'bunker' ? '#4a4a47' : style === 'construction' ? '#8a877e' : '#5c5b56';
+    for (const [fx, fy, fw, fh] of MAP.floors || []) {
+      g.fillStyle = floorCol; g.fillRect(fx, fy, fw, fh);
+      scatter(g, fw * fh / 6000, fx, fy, fw, fh, (x, y) => {
+        const r = rand(30, 120), gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, Math.random() < 0.6 ? 'rgba(25,22,18,.18)' : 'rgba(255,250,235,.06)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+      });
+      g.strokeStyle = 'rgba(0,0,0,.22)'; g.lineWidth = 1.5;
+      const step = style === 'industrial' ? 120 : 80;
+      for (let x = fx; x <= fx + fw; x += step) { g.beginPath(); g.moveTo(x, fy); g.lineTo(x, fy + fh); g.stroke(); }
+      for (let y = fy; y <= fy + fh; y += step) { g.beginPath(); g.moveTo(fx, y); g.lineTo(fx + fw, y); g.stroke(); }
+      g.strokeStyle = 'rgba(20,18,15,.45)'; g.lineWidth = 1;
+      scatter(g, fw * fh / 25000, fx, fy, fw, fh, (x, y) => { g.beginPath(); g.moveTo(x, y); let a = rand(0, 6); for (let i = 0; i < 6; i++) { a += rand(-0.7, 0.7); x += Math.cos(a) * rand(6, 16); y += Math.sin(a) * rand(6, 16); g.lineTo(x, y); } g.stroke(); });
+    }
+    if (style === 'industrial') {
+      // жёлтая разметка проездов и масляные пятна
+      g.strokeStyle = 'rgba(230,190,40,.5)'; g.lineWidth = 6; g.setLineDash([30, 20]);
+      for (const y of [400, H - 400]) { g.beginPath(); g.moveTo(300, y); g.lineTo(W - 300, y); g.stroke(); }
+      g.setLineDash([]);
+      scatter(g, 50, 300, 80, W - 600, H - 160, (x, y) => { g.fillStyle = 'rgba(10,10,12,.3)'; g.beginPath(); g.ellipse(x, y, rand(10, 34), rand(6, 18), rand(0, 3), 0, Math.PI * 2); g.fill(); });
+    }
+    if (style === 'construction') {
+      // арматура торчит из плит
+      g.strokeStyle = 'rgba(120,60,30,.8)'; g.lineWidth = 2;
+      scatter(g, 140, 320, 140, W - 640, 860, (x, y) => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + rand(-12, 12), y + rand(-12, 12)); g.stroke(); });
+    }
+  } else if (style === 'forest') {
     g.fillStyle = '#3b4829'; g.fillRect(0, 0, W, H);
     // крупные пятна: неровность цвета поляны
     scatter(g, 380, 0, 0, W, H, (x, y) => {
@@ -430,7 +578,7 @@ function paintGround() {
     });
     scatter(g, 400, 0, 0, W, H, (x, y) => { g.fillStyle = Math.random() < 0.5 ? 'rgba(240,240,220,.8)' : 'rgba(240,210,80,.8)'; g.beginPath(); g.arc(x, y, 1.3, 0, Math.PI * 2); g.fill(); });
   } else {
-    // улица: асфальт с разметкой
+    // CQB: улица — асфальт с разметкой
     g.fillStyle = '#2a2c2e'; g.fillRect(0, 0, W, H);
     scatter(g, 6000, 0, 0, W, H, (x, y) => { g.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '0,0,0'},${rand(0.03, 0.08)})`; g.fillRect(x, y, rand(1, 3), rand(1, 3)); });
     g.strokeStyle = 'rgba(230,200,70,.35)'; g.lineWidth = 4; g.setLineDash([26, 18]);
@@ -497,9 +645,35 @@ function paintGround() {
       g.fillStyle = '#4a3522'; g.fillRect(1132, y1 - 4, 136, 5); g.fillRect(1132, y2 - 1, 136, 5);
     }
   }
+  for (const r of ICE) {
+    const ig = g.createLinearGradient(r.x, r.y, r.x + r.w, r.y + r.h);
+    ig.addColorStop(0, '#9cc3d6'); ig.addColorStop(0.5, '#c4e0ec'); ig.addColorStop(1, '#a3c8da');
+    g.fillStyle = ig; g.beginPath(); g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2 + 20, r.h / 2 + 20, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1;
+    scatter(g, 40, r.x, r.y, r.w, r.h, (x, y) => { g.beginPath(); g.moveTo(x, y); let a = rand(0, 6); for (let i = 0; i < 4; i++) { a += rand(-0.9, 0.9); x += Math.cos(a) * rand(10, 26); y += Math.sin(a) * rand(10, 26); g.lineTo(x, y); } g.stroke(); });
+  }
+  for (const r of REGIONS) {
+    // плита второго этажа: светлее, с тенью-обрывом
+    g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(r.x + 10, r.y + 14, r.w, r.h);
+    g.fillStyle = '#a19d92'; g.fillRect(r.x, r.y, r.w, r.h);
+    g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = 1.5;
+    for (let x = r.x; x <= r.x + r.w; x += 80) { g.beginPath(); g.moveTo(x, r.y); g.lineTo(x, r.y + r.h); g.stroke(); }
+    g.fillStyle = 'rgba(255,255,255,.18)'; g.font = 'bold 44px system-ui'; g.textAlign = 'center';
+    g.fillText('2 ЭТАЖ', r.x + r.w / 2, r.y + r.h - 24);
+  }
+  for (const st of STAIRS) for (const [p, label] of [[st.a, '↑ 2 этаж'], [st.b, '↓ 1 этаж']]) {
+    g.fillStyle = '#6f6b62'; g.fillRect(p.x - 26, p.y - 26, 52, 52);
+    g.fillStyle = 'rgba(0,0,0,.35)'; for (let k = 0; k < 6; k++) g.fillRect(p.x - 26, p.y - 26 + k * 9, 52, 3);
+    g.fillStyle = 'rgba(255,220,90,.9)'; g.font = 'bold 13px system-ui'; g.textAlign = 'center'; g.fillText(label, p.x, p.y - 32);
+  }
+  for (const l of LAMPS) {
+    const lg = g.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r);
+    lg.addColorStop(0, 'rgba(255,230,170,.22)'); lg.addColorStop(1, 'rgba(255,230,170,0)');
+    g.fillStyle = lg; g.fillRect(l.x - l.r, l.y - l.r, l.r * 2, l.r * 2);
+  }
   // базы (мертвятники)
   const bw = MAP.baseW;
-  SPAWNS.forEach((sp, t) => {
+  if (MAP !== MAPS.range) SPAWNS.forEach((sp, t) => {
     const x0 = t === 0 ? 0 : W - bw;
     g.fillStyle = t === 0 ? 'rgba(255,138,31,.12)' : 'rgba(63,160,255,.12)';
     g.fillRect(x0, cy - 220, bw, 440);
@@ -527,6 +701,13 @@ function paintGround() {
   for (const b of BUSHES) { g.beginPath(); g.ellipse(b.x + 12, b.y + 16, b.r, b.r * 0.9, 0, 0, Math.PI * 2); g.fill(); }
   g.restore();
   // заборы: столбики и сетка
+  for (const o of SOFT) if (o.kind === 'scaffold') {
+    g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(o.x + 4, o.y + 5, o.w, o.h);
+    g.fillStyle = '#9a8a6a'; g.fillRect(o.x, o.y, o.w, o.h);
+    g.strokeStyle = '#555'; g.lineWidth = 2;
+    const vert = o.h > o.w, len = vert ? o.h : o.w;
+    for (let k = 0; k <= len; k += 30) { g.beginPath(); if (vert) { g.moveTo(o.x - 3, o.y + k); g.lineTo(o.x + o.w + 3, o.y + k); } else { g.moveTo(o.x + k, o.y - 3); g.lineTo(o.x + k, o.y + o.h + 3); } g.stroke(); }
+  }
   for (const o of SOFT) if (o.kind === 'fence') {
     const vert = o.h > o.w, len = vert ? o.h : o.w;
     g.strokeStyle = 'rgba(190,190,180,.55)'; g.lineWidth = 1;
@@ -561,13 +742,15 @@ function loadMap(id) {
   MAP = m;
   WORLD.w = m.w; WORLD.h = m.h;
   OBST.length = 0; BUSHES.length = 0; TREES.length = 0; SOFT.length = 0;
+  LAMPS.length = 0; STAIRS.length = 0; REGIONS.length = 0; ICE.length = 0;
   const info = m.build();
   m.baseW = info.spawnX * 2 + (m.theme === 'cqb' ? 0 : -20);
   SPAWNS[0].x = info.spawnX; SPAWNS[1].x = WORLD.w - info.spawnX;
   SPAWNS[0].y = SPAWNS[1].y = WORLD.h / 2;
   FLAG_DEFS = info.flags;
-  BUSHES.forEach((b, i) => { b.sprite = foliageSprite(b.r, BUSH_PAL, Math.round(b.r * 1.4), i + 1); b.rustle = 0; });
-  TREES.forEach((t, i) => { t.sprite = foliageSprite(t.r, TREE_PAL, Math.round(t.r * 2), i + 40); t.alpha = 1; });
+  const winter = m.style === 'winter';
+  BUSHES.forEach((b, i) => { b.sprite = foliageSprite(b.r, winter ? BUSH_PAL_W : BUSH_PAL, Math.round(b.r * 1.4), i + 1); b.rustle = 0; });
+  TREES.forEach((t, i) => { t.sprite = foliageSprite(t.r, winter ? TREE_PAL_W : TREE_PAL, Math.round(t.r * 2), i + 40); t.alpha = 1; });
   buildNav();
   paintGround();
 }

@@ -12,56 +12,61 @@ const FIGHTERS = {
     callsign: 'Прайс', role: 'Снайпер', kit: 'bush', speed: 150, fov: 70, view: 1000,
     ability: 'Живой куст', abilityDesc: '8 с маскировки: где бы ни стоял, он куст. Почти невидим, пока не двигается.', cd: 16,
     passive: 'Гилли: неподвижный в кустах почти невидим.', ghillie: true,
-    look: { head: 'hood', beard: '#6b3f22' }, weapon: 'vsr', upgrades: ['hopup'],
+    look: { head: 'hood', beard: '#6b3f22' }, weapon: 'vsr', upgrades: ['hopup'], secondary: 'pm', gear: [],
   },
   molchun: {
     callsign: 'Молчун', role: 'Разведчик', kit: 'recon', speed: 172, fov: 110, view: 700,
     ability: 'Разведка', abilityDesc: 'Вся команда видит всех противников 6 с.', cd: 15,
     passive: 'Тихий: выстрелы выдают позицию вдвое хуже. Гилли.', ghillie: true, quiet: true,
-    look: { head: 'boonie', glasses: '#111' }, weapon: 'mp5', upgrades: ['suppressor', 'hopup'],
+    look: { head: 'boonie', glasses: '#111' }, weapon: 'mp5', upgrades: ['suppressor', 'hopup'], secondary: null, gear: ['flash'],
   },
   sheriff: {
     callsign: 'Шериф', role: 'Штурмовик CQB', kit: 'clown', speed: 170, fov: 100, view: 650,
     ability: 'Клоун', abilityDesc: 'Ставит манекен в маске клоуна: противник стреляет по нему.', cd: 14,
     passive: 'Ближний бой: разброс любого оружия на 30% меньше.', closeQuarters: true,
-    look: { head: 'hair', hair: '#3a2a1c', glasses: '#e08a2a' }, weapon: 'm870', upgrades: ['vest'],
+    look: { head: 'hair', hair: '#3a2a1c', glasses: '#e08a2a' }, weapon: 'm870', upgrades: ['vest'], secondary: 'glock', gear: ['shield'],
   },
   turist: {
     callsign: 'Турист', role: 'Пулемётчик', kit: 'suppress', speed: 150, fov: 95, view: 700,
     ability: 'Шквал', abilityDesc: '4 с двойного темпа; шары рядом с врагом подавляют его.', cd: 14,
     passive: 'Здоровяк: тяжёлое оружие его не замедляет.', strong: true,
-    look: { head: 'helmet', goggles: true }, weapon: 'rpk', upgrades: ['battery'],
+    look: { head: 'helmet', goggles: true }, weapon: 'rpk', upgrades: ['battery'], secondary: 'pm', gear: [],
   },
   ivanych: {
     callsign: 'Иваныч', role: 'Медик', kit: 'smoke', speed: 162, fov: 100, view: 650,
     ability: 'Дым', abilityDesc: 'Дымовая граната: перекрывает обзор на 8 с.', cd: 12,
     passive: 'Возвращает «хитованных» союзников в игру: подойти вплотную.', medic: true,
-    look: { head: 'hair', hair: '#4a3524', glasses: '#e6c229' }, weapon: 'aks74u', upgrades: ['vest'],
+    look: { head: 'hair', hair: '#4a3524', glasses: '#e6c229' }, weapon: 'aks74u', upgrades: ['vest'], secondary: 'pm', gear: ['smoke'],
   },
   koyot: {
     callsign: 'Койот', role: 'Штурмовик', kit: 'dash', speed: 176, fov: 100, view: 680,
     ability: 'Рывок', abilityDesc: 'Резкий бросок вперёд и ускоренный огонь на 3 с.', cd: 7,
     passive: 'Самый быстрый боец команды.',
-    look: { head: 'helmet', mask: true }, weapon: 'm4', upgrades: ['battery', 'vest'],
+    look: { head: 'helmet', mask: true }, weapon: 'm4', upgrades: ['battery', 'vest'], secondary: null, gear: ['flash'],
   },
   stary: {
     callsign: 'Старый', role: 'Командир', kit: 'lead', speed: 155, fov: 105, view: 720,
     ability: 'Ко мне!', abilityDesc: 'Союзники рядом 6 с стреляют точнее, перезаряжаются вдвое быстрее и не подавляются.', cd: 16,
     passive: 'Невозмутим: огонь противника его не подавляет.', unshakable: true,
-    look: { head: 'cap' }, weapon: 'hk416', upgrades: ['red_dot', 'barrel'],
+    look: { head: 'cap' }, weapon: 'hk416', upgrades: ['red_dot', 'barrel'], secondary: null, gear: ['smoke'],
   },
   mityay: {
     callsign: 'Митяй', role: 'Гранатомётчик', kit: 'grenade', speed: 165, fov: 100, view: 660,
     ability: 'Граната', abilityDesc: 'Страйкбольная граната: разлёт шаров во все стороны.', cd: 11,
     passive: 'Запасливый: перезарядка вдвое быстрее.', reloadMul: 0.5,
-    look: { head: 'hair', hair: '#5a3a22' }, weapon: 'ak74', upgrades: ['mag'],
+    look: { head: 'hair', hair: '#5a3a22' }, weapon: 'ak74', upgrades: ['mag'], secondary: null, gear: ['flash'],
   },
   vinodel: {
     callsign: 'Винодел', role: 'Связист', kit: 'radio', speed: 152, fov: 90, view: 760,
     ability: 'Рация', abilityDesc: 'Все союзники из мертвятника сразу в строй, «хитованным» +6 с ожидания медика.', cd: 22,
     passive: 'Гилли: в кустах почти невидим.', ghillie: true,
-    look: { head: 'hair', hair: '#5b4128', antenna: true }, weapon: 'svd', upgrades: ['scope'],
+    look: { head: 'hair', hair: '#5b4128', antenna: true }, weapon: 'svd', upgrades: ['scope'], secondary: null, gear: ['nvg'],
   },
+};
+// VIP для сценария сопровождения: безоружный заказчик (в меню не выбирается)
+FIGHTERS.vip = {
+  callsign: 'VIP', role: 'Заказчик', kit: 'none', speed: 150, fov: 110, view: 500, ability: '—', abilityDesc: '', cd: 999,
+  passive: 'Безоружен', unarmed: true, look: { head: 'hair', hair: '#222', glasses: '#111', vip: true }, weapon: 'pm', upgrades: [], secondary: null, gear: [],
 };
 const FIGHTER_ORDER = ['price', 'molchun', 'sheriff', 'turist', 'ivanych', 'koyot', 'stary', 'mityay', 'vinodel'];
 
@@ -76,6 +81,7 @@ const WEAPON_CLASSES = {
   lmg:     { name: 'Пулемёт' },
   dmr:     { name: 'Марксманская винтовка' },
   sniper:  { name: 'Снайперская винтовка' },
+  pistol:  { name: 'Пистолет' },
 };
 const WEAPONS = {
   m4:     { name: 'M4A1',        cls: 'rifle',   cost: 2, weight: 1.0,  rof: 0.09,  spread: 0.06,  bbSpeed: 560, range: 520, mag: 30,  reload: 1.6, aeg: true },
@@ -90,6 +96,23 @@ const WEAPONS = {
   vsr:    { name: 'VSR-10',      cls: 'sniper',  cost: 4, weight: 0.95, rof: 0.85,  spread: 0.008, bbSpeed: 900, range: 950, mag: 10,  reload: 2.4 },
 };
 const WEAPON_ORDER = ['m4', 'ak74', 'hk416', 'aks74u', 'mp5', 'm870', 'rpk', 'm249', 'svd', 'vsr'];
+// пистолеты — второе оружие (клавиша X)
+Object.assign(WEAPONS, {
+  pm:    { name: 'ПМ',       cls: 'pistol', cost: 0, weight: 1.06, rof: 0.22, spread: 0.07, bbSpeed: 420, range: 330, mag: 8,  reload: 1.1 },
+  glock: { name: 'Glock 17', cls: 'pistol', cost: 1, weight: 1.06, rof: 0.15, spread: 0.055, bbSpeed: 460, range: 390, mag: 20, reload: 1.1 },
+});
+const SECONDARY_ORDER = ['pm', 'glock'];
+
+// ---------------------------------------------------------------------
+//  Снаряжение: гранаты, щит, ПНВ (тоже стоит очков)
+// ---------------------------------------------------------------------
+const GEAR = {
+  flash:  { name: 'Свето-шумовая', desc: 'G — ослепляет всех рядом на 1–3 с', cost: 1 },
+  smoke:  { name: 'Дымовая граната', desc: 'V — облако дыма на 8 с', cost: 1 },
+  shield: { name: 'Тактический щит', desc: 'Держит шары спереди. Работает с пистолетом в руках', cost: 3 },
+  nvg:    { name: 'ПНВ', desc: 'Ночью видно без фонаря, картинка зелёная', cost: 2 },
+};
+const GEAR_ORDER = ['flash', 'smoke', 'shield', 'nvg'];
 
 // ---------------------------------------------------------------------
 //  Тюнинг. for — к каким типам оружия подходит (пусто — ко всем).
@@ -109,8 +132,8 @@ const UPGRADE_ORDER = ['hopup', 'spring', 'battery', 'barrel', 'mag', 'red_dot',
 
 // Лимиты типов оружия на команду (Infinity — без ограничений)
 const LIMIT_PRESETS = {
-  strict: { name: 'Строгие', limits: { sniper: 1, dmr: 1, lmg: 1, shotgun: 1 } },
-  normal: { name: 'Обычные', limits: { sniper: 1, dmr: 2, lmg: 2, shotgun: 2 } },
+  strict: { name: 'Строгие', limits: { sniper: 1, dmr: 1, lmg: 1, shotgun: 1, shield: 1 } },
+  normal: { name: 'Обычные', limits: { sniper: 1, dmr: 2, lmg: 2, shotgun: 2, shield: 1 } },
   none:   { name: 'Без лимитов', limits: {} },
 };
 function classLimit(preset, cls) {
@@ -123,27 +146,40 @@ function upgradeFits(upId, weaponId) {
   return !!up && !!w && (!up.for || up.for.includes(w.cls));
 }
 function loadoutCost(lo) {
-  return (WEAPONS[lo.weapon] ? WEAPONS[lo.weapon].cost : 0) + (lo.upgrades || []).reduce((s, u) => s + (UPGRADES[u] ? UPGRADES[u].cost : 0), 0);
+  return (WEAPONS[lo.weapon] ? WEAPONS[lo.weapon].cost : 0)
+    + (lo.upgrades || []).reduce((s, u) => s + (UPGRADES[u] ? UPGRADES[u].cost : 0), 0)
+    + (lo.secondary && WEAPONS[lo.secondary] ? WEAPONS[lo.secondary].cost : 0)
+    + (lo.gear || []).reduce((s, g) => s + (GEAR[g] ? GEAR[g].cost : 0), 0);
 }
 function defaultLoadout(fid) {
-  return { weapon: FIGHTERS[fid].weapon, upgrades: FIGHTERS[fid].upgrades.slice() };
+  const f = FIGHTERS[fid];
+  return { weapon: f.weapon, upgrades: f.upgrades.slice(), secondary: f.secondary || null, gear: (f.gear || []).slice() };
 }
-// Приводит снаряжение в порядок: оружие существует, тюнинг подходит и влезает в бюджет
+// Приводит снаряжение в порядок: всё существует, тюнинг подходит, всё влезает в бюджет
 function sanitizeLoadout(lo, budget) {
-  const out = { weapon: WEAPONS[lo && lo.weapon] ? lo.weapon : 'm4', upgrades: [] };
-  for (const u of (lo && lo.upgrades) || []) {
+  lo = lo || {};
+  const out = { weapon: WEAPONS[lo.weapon] && WEAPONS[lo.weapon].cls !== 'pistol' ? lo.weapon : 'm4', upgrades: [], secondary: null, gear: [] };
+  const fits = () => loadoutCost(out) <= budget;
+  for (const u of lo.upgrades || []) {
     if (!upgradeFits(u, out.weapon) || out.upgrades.includes(u)) continue;
-    if (loadoutCost({ weapon: out.weapon, upgrades: [...out.upgrades, u] }) > budget) continue;
-    out.upgrades.push(u);
+    out.upgrades.push(u); if (!fits()) out.upgrades.pop();
   }
+  if (SECONDARY_ORDER.includes(lo.secondary)) { out.secondary = lo.secondary; if (!fits()) out.secondary = null; }
+  for (const g of lo.gear || []) {
+    if (!GEAR[g] || out.gear.includes(g)) continue;
+    out.gear.push(g); if (!fits()) out.gear.pop();
+  }
+  // щит носят только с пистолетом
+  if (out.gear.includes('shield') && !out.secondary) out.secondary = 'pm';
   return out;
 }
 
-// Итоговые характеристики бойца с оружием и тюнингом
-function computeStats(fid, lo) {
-  const f = FIGHTERS[fid], w = WEAPONS[lo.weapon], ups = new Set(lo.upgrades || []);
+// Итоговые характеристики бойца с оружием и тюнингом; slot 1 — пистолет
+function computeStats(fid, lo, slot = 0) {
+  const f = FIGHTERS[fid], w = WEAPONS[slot === 1 && lo.secondary ? lo.secondary : lo.weapon], ups = new Set(slot === 1 ? [] : lo.upgrades || []);
   const s = Object.assign({}, f, {
-    fid, weaponId: lo.weapon, weaponName: w.name, cls: w.cls, upgrades: [...ups],
+    fid, weaponId: slot === 1 ? lo.secondary : lo.weapon, weaponName: w.name, cls: w.cls, upgrades: [...ups], slot,
+    gear: lo.gear || [], nvg: (lo.gear || []).includes('nvg'), shield: (lo.gear || []).includes('shield') && slot === 1,
     rof: w.rof, spread: w.spread, bbSpeed: w.bbSpeed, range: w.range, mag: w.mag, reload: w.reload,
     pellets: w.pellets || 1, silent: false,
   });
@@ -158,6 +194,8 @@ function computeStats(fid, lo) {
   if (ups.has('suppressor')) s.silent = true;
   if (ups.has('vest')) s.speed *= 1.06;
   if (f.reloadMul) s.reload *= f.reloadMul;
+  if (s.shield) s.speed *= 0.9;
+  if (f.unarmed) { s.mag = 0; s.unarmed = true; }
   s.view = Math.max(s.view, s.range + 60);
   return s;
 }
@@ -169,7 +207,11 @@ const MODES = {
   points: { name: 'Захват точек', desc: 'Три точки A, B, C. Удерживаемая точка даёт 1 очко в секунду, хит даёт 3 очка.', flags: ['A', 'B', 'C'], hitScore: 3, defScore: 300, unit: 'очков' },
   koth:   { name: 'Царь горы', desc: 'Одна точка в центре. Точка даёт 1 очко в секунду, хит даёт 3 очка.', flags: ['B'], hitScore: 3, defScore: 150, unit: 'очков' },
   tdm:    { name: 'Командный бой', desc: 'Без точек. Каждый хит — 1 очко.', flags: [], hitScore: 1, defScore: 30, unit: 'хитов' },
-  milsim: { name: 'Милсим', desc: 'Без респавна: кого не поднял медик, тот выбыл. Побеждает последняя команда.', flags: [], hitScore: 1, defScore: 0, unit: '' },
+  milsim: { name: 'Милсим', desc: 'Без респавна: кого не поднял медик, тот выбыл. Побеждает последняя команда.', flags: [], hitScore: 1, defScore: 0, unit: '', noRespawn: true },
+  bomb:   { name: 'Бомба', desc: 'Оранжевые закладывают бомбу на точку A или C (держать E 3 с), синие защищают и разминируют (E 5 с). Без респавна, медик работает.', flags: [], hitScore: 0, defScore: 0, unit: '', noRespawn: true, time: 240 },
+  vip:    { name: 'Сопровождение VIP', desc: 'Оранжевые ведут безоружного VIP через всю карту к зоне эвакуации, синие должны его «хитануть». VIP выдерживает один хит (бронежилет), потом его может поднять медик.', flags: [], hitScore: 0, defScore: 0, unit: '', time: 300 },
+  ctf:    { name: 'Захват флага', desc: 'Утащи флаг противника к своему. Свой флаг должен быть на месте. Хит — флаг падает.', flags: [], hitScore: 0, defScore: 3, unit: 'флагов' },
+  lastman:{ name: 'Последний живой', desc: 'Без респавна и без медика, один магазин в запасе. Побеждает последняя команда.', flags: [], hitScore: 0, defScore: 0, unit: '', noRespawn: true, noRevive: true, oneReload: true },
 };
 const DIFFICULTY = {
   easy:   { name: 'Новичок', aim: 1.9, react: 1.6 },
@@ -178,8 +220,12 @@ const DIFFICULTY = {
 };
 // поля формы: ключ → [подпись, [[значение, текст], ...]]
 const SETTING_FIELDS = {
-  map:         ['Карта', [['forest', 'Лес'], ['ravine', 'Овраг'], ['windfall', 'Бурелом'], ['camp', 'Старый лагерь'], ['cqb', 'CQB-полигон']]],
+  map:         ['Карта', [['forest', 'Лес'], ['ravine', 'Овраг'], ['windfall', 'Бурелом'], ['camp', 'Старый лагерь'], ['winter', 'Зимний лес'], ['cqb', 'CQB-полигон'], ['factory', 'Завод'], ['construction', 'Стройка'], ['bunker', 'Бункер']]],
   mode:        ['Режим', Object.entries(MODES).map(([k, m]) => [k, m.name])],
+  versus:      ['Кто против кого', [[0, 'TGT против ИИ'], [1, 'PvP: TGT против TGT']]],
+  fillAI:      ['Пустые места', [[1, 'занимает ИИ'], [0, 'только люди']]],
+  timeOfDay:   ['Время суток', [['day', 'день'], ['dusk', 'сумерки'], ['night', 'ночь']]],
+  weather:     ['Погода', [['clear', 'ясно'], ['rain', 'дождь'], ['fog', 'туман'], ['snow', 'снег']]],
   teamSize:    ['Бойцов в команде', [3, 4, 5, 6, 7, 8, 9].map(n => [n, `${n} × ${n}`])],
   difficulty:  ['Сложность противника', Object.entries(DIFFICULTY).map(([k, d]) => [k, d.name])],
   budget:      ['Очки снаряжения', [[6, '6'], [8, '8'], [10, '10'], [12, '12'], [99, 'без лимита']]],
@@ -191,11 +237,38 @@ const SETTING_FIELDS = {
   friendlyFire:['Огонь по своим', [[0, 'выкл'], [1, 'вкл']]],
   fog:         ['Обзор', [[1, 'конус взгляда'], [0, 'вся карта']]],
 };
-const DEFAULT_SETTINGS = { map: 'forest', mode: 'points', teamSize: 5, difficulty: 'normal', budget: 8, limits: 'normal', winScore: 0, matchTime: 360, downTime: 10, respawnTime: 3, friendlyFire: 0, fog: 1 };
+// стрельбище запускается отдельной кнопкой и не входит в список режимов
+MODES.range = { name: 'Стрельбище', desc: '60 секунд, мишени выскакивают на трёх дорожках. Дальние — 2 очка.', flags: [], hitScore: 0, defScore: 0, unit: '' };
+const DEFAULT_SETTINGS = { map: 'forest', mode: 'points', versus: 0, fillAI: 1, timeOfDay: 'day', weather: 'clear', teamSize: 5, difficulty: 'normal', budget: 8, limits: 'normal', winScore: 0, matchTime: 360, downTime: 10, respawnTime: 3, friendlyFire: 0, fog: 1 };
 const SETTINGS = { ...DEFAULT_SETTINGS };
 
 // Личные настройки игрока: позывной в сети, громкость, сохранённое снаряжение бойцов
-const PROFILE = { name: '', volume: 0.7, fighter: 'koyot', loadouts: {} };
+const PROFILE = { name: '', volume: 0.7, fighter: 'koyot', loadouts: {}, stats: { fighters: {}, ach: {}, history: [], range: {} } };
+
+// ---------------------------------------------------------------------
+//  Достижения и опыт
+// ---------------------------------------------------------------------
+const ACHIEVEMENTS = {
+  firstWin:  { name: 'Первая победа', desc: 'Выиграть матч' },
+  ghost:     { name: 'Невидимка', desc: 'Выиграть матч, ни разу не поймав хит' },
+  medic:     { name: 'Медик года', desc: 'Поднять 5 союзников за матч' },
+  bushHit:   { name: 'Хит через кусты', desc: 'Попасть в противника, который прячется в кустах' },
+  longShot:  { name: 'Дальнобой', desc: 'Попасть с дистанции больше 700' },
+  burst:     { name: 'Очередь', desc: '3 хита за 5 секунд' },
+  ace:       { name: 'Зачистка', desc: '8 хитов за матч' },
+  bomber:    { name: 'Подрывник', desc: 'Заложить бомбу, которая взорвалась' },
+  sapper:    { name: 'Сапёр', desc: 'Разминировать бомбу' },
+  bodyguard: { name: 'Телохранитель', desc: 'Довести VIP до эвакуации' },
+  flagman:   { name: 'Флагоносец', desc: 'Принести флаг противника' },
+  lastHero:  { name: 'Последний герой', desc: 'Победить в «Последнем живом», оставшись в строю' },
+  clown:     { name: 'Клоун-тролль', desc: 'Манекен Шерифа поймал 4 шара' },
+  flashbang: { name: 'Солнце в кармане', desc: 'Ослепить 3 противников одной гранатой' },
+  wall:      { name: 'Стена', desc: 'Щит поймал 10 шаров за матч' },
+  nightOwl:  { name: 'Ночная сова', desc: 'Выиграть ночной матч' },
+  marksman:  { name: 'Стрелок', desc: 'Набрать 25 очков на стрельбище' },
+};
+function levelOf(xp) { return Math.floor(Math.sqrt((xp || 0) / 120)) + 1; }
+function xpForLevel(l) { return (l - 1) * (l - 1) * 120; }
 
 function storageGet(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
 function storageSet(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) { /* хранилище недоступно */ } }
@@ -207,6 +280,13 @@ function storageSet(key, v) { try { localStorage.setItem(key, JSON.stringify(v))
   if (typeof prof.volume === 'number') PROFILE.volume = Math.min(1, Math.max(0, prof.volume));
   if (FIGHTERS[prof.fighter]) PROFILE.fighter = prof.fighter;
   if (prof.loadouts && typeof prof.loadouts === 'object') for (const fid in prof.loadouts) if (FIGHTERS[fid]) PROFILE.loadouts[fid] = prof.loadouts[fid];
+  if (prof.stats && typeof prof.stats === 'object') {
+    const st = prof.stats;
+    if (st.fighters && typeof st.fighters === 'object') PROFILE.stats.fighters = st.fighters;
+    if (st.ach && typeof st.ach === 'object') PROFILE.stats.ach = st.ach;
+    if (Array.isArray(st.history)) PROFILE.stats.history = st.history.slice(0, 30);
+    if (st.range && typeof st.range === 'object') PROFILE.stats.range = st.range;
+  }
 })();
 function saveSettings() { storageSet('tgt-settings', SETTINGS); }
 function saveProfile() { storageSet('tgt-profile', PROFILE); }

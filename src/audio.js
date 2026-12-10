@@ -137,6 +137,27 @@ const SOUNDS = {
   flagUs(t, o) { [523, 659, 784, 1047].forEach((f, i) => tone(t + i * 0.1, 0.3, { vol: 0.18, f1: f, out: o })); },
   flagThem(t, o) { [659, 587, 494, 392].forEach((f, i) => tone(t + i * 0.12, 0.3, { vol: 0.18, f1: f, out: o })); },
   step(t, o, p) { nz(t, 0.06, { vol: 0.12, type: p.hard ? 'bandpass' : 'lowpass', freq: p.hard ? 1400 : 700, q: 1, out: o }); },
+  swap(t, o) { nz(t, 0.03, { vol: 0.25, type: 'highpass', freq: 2500, out: o }); nz(t + 0.12, 0.03, { vol: 0.3, freq: 1600, q: 2, out: o }); },
+  throw(t, o) { nz(t, 0.2, { vol: 0.25, freq: 700, freq2: 1800, q: 1, attack: 0.03, out: o }); },
+  click(t, o) { tone(t, 0.015, { vol: 0.2, type: 'square', f1: 2400, out: o }); },
+  flashbang(t, o) {
+    nz(t, 0.35, { vol: 1, type: 'lowpass', freq: 3000, freq2: 400, out: o });
+    tone(t, 0.25, { vol: 0.7, f1: 110, f2: 40, out: o });
+  },
+  tinnitus(t, o) { tone(t, 2.2, { vol: 0.12, f1: 4200, f2: 4100, attack: 0.02, out: o }); },
+  beep(t, o, p) { tone(t, 0.09, { vol: 0.35, type: 'square', f1: p.fast ? 1600 : 1300, out: o }); },
+  plant(t, o) { [0, 0.12, 0.24].forEach((d, i) => tone(t + d, 0.08, { vol: 0.3, type: 'square', f1: 900 + i * 300, out: o })); },
+  defuse(t, o) { [1200, 900, 600].forEach((f, i) => tone(t + i * 0.1, 0.12, { vol: 0.3, type: 'triangle', f1: f, out: o })); },
+  bigBoom(t, o) {
+    nz(t, 1.4, { vol: 1, type: 'lowpass', freq: 1200, freq2: 120, out: o, brown: true });
+    tone(t, 1.1, { vol: 0.9, f1: 70, f2: 25, out: o });
+    nz(t, 0.15, { vol: 0.8, freq: 2500, out: o });
+  },
+  pickup(t, o) { tone(t, 0.08, { vol: 0.25, type: 'triangle', f1: 660, out: o }); tone(t + 0.08, 0.1, { vol: 0.25, type: 'triangle', f1: 990, out: o }); },
+  capture(t, o) { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(t + i * 0.08, 0.35, { vol: 0.2, f1: f, out: o })); },
+  stairs(t, o) { for (let i = 0; i < 4; i++) nz(t + i * 0.08, 0.05, { vol: 0.15, freq: 900, q: 1, out: o }); },
+  popup(t, o) { nz(t, 0.06, { vol: 0.2, freq: 800, q: 2, out: o }); tone(t, 0.05, { vol: 0.1, type: 'square', f1: 300, out: o }); },
+  targetHit(t, o) { tone(t, 0.12, { vol: 0.3, type: 'triangle', f1: 1800, out: o }); tone(t + 0.05, 0.15, { vol: 0.2, type: 'triangle', f1: 2400, out: o }); },
   ui(t, o) { tone(t, 0.06, { vol: 0.15, type: 'triangle', f1: 900, out: o }); },
 };
 
@@ -166,6 +187,14 @@ function updateAmbience(dt) {
   }
   if (!AUDIO.ambNodes) return;
   AUDIO.amb.gain.value = G && G.demo ? 0.25 : 0.5;
+  // дождь — отдельный шумовой слой
+  const rain = G && G.env && G.env.weather === 'rain';
+  if (rain && !AUDIO.rain) {
+    const ac = AUDIO.ctx, src = ac.createBufferSource(); src.buffer = AUDIO.noise; src.loop = true;
+    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2500; f.Q.value = 0.4;
+    const g = ac.createGain(); g.gain.value = 0.12; src.connect(f); f.connect(g); g.connect(AUDIO.amb); src.start();
+    AUDIO.rain = src;
+  } else if (!rain && AUDIO.rain) { try { AUDIO.rain.stop(); } catch (e) { /* уже */ } AUDIO.rain = null; }
   const t = performance.now() / 1000;
   if (AUDIO.ambTheme === 'forest') {
     AUDIO.ambNodes.g.gain.value = 0.12 + 0.08 * Math.sin(t * 0.4) + 0.04 * Math.sin(t * 1.3); // порывы ветра
