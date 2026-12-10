@@ -69,6 +69,25 @@ const cam = { x: 0, y: 0 };
 let ZOOM = 1.3;
 function toWorld(sx, sy) { return { x: sx / ZOOM + cam.x, y: sy / ZOOM + cam.y }; }
 // ---------------------------------------------------------------------
+//  Спрайты из папки assets/sprites (если есть). Нет файла — рисуем кодом.
+//  <id>.png — боец TGT, enemy_<id>.png или enemy.png — противник, clown.png — манекен.
+//  Вид строго сверху, боец смотрит вправо, прозрачный фон, квадрат (лучше 256–512 px).
+// ---------------------------------------------------------------------
+const SPRITE_SIZE = 48;          // размер спрайта в игре (в пикселях мира, до увеличения 1.25)
+const SPRITES = {};
+function loadSprite(key, file) {
+  const img = new Image();
+  img.onload = () => { SPRITES[key] = img; };
+  img.src = 'assets/sprites/' + file;
+}
+for (const fid of FIGHTER_ORDER) { loadSprite(fid, fid + '.png'); loadSprite('enemy_' + fid, 'enemy_' + fid + '.png'); }
+loadSprite('enemy', 'enemy.png');
+loadSprite('clown', 'clown.png');
+function unitSprite(u) {
+  return u.team === 0 ? SPRITES[u.fid] : (SPRITES['enemy_' + u.fid] || SPRITES.enemy);
+}
+
+// ---------------------------------------------------------------------
 //  Человечек сверху (лицом по +X)
 // ---------------------------------------------------------------------
 function leafy(n, rx, ry, size, seed) {
@@ -155,7 +174,14 @@ function drawUnit(u, seen) {
   ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(5, 7, 20, 0, Math.PI * 2); ctx.fill();
   ctx.rotate(u.angle);
   ctx.scale(1.25, 1.25);
-  drawSoldier(u);
+  const spr = unitSprite(u);
+  if (spr) {
+    ctx.drawImage(spr, -SPRITE_SIZE / 2, -SPRITE_SIZE / 2, SPRITE_SIZE, SPRITE_SIZE);
+    // повязка команды поверх картинки — чтобы своих и чужих было легко отличить
+    ctx.strokeStyle = TEAM_COLORS[u.team]; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(-1, 0, 13, Math.PI * 1.25, Math.PI * 1.55); ctx.stroke();
+    ctx.beginPath(); ctx.arc(-1, 0, 13, Math.PI * 0.45, Math.PI * 0.75); ctx.stroke();
+  } else drawSoldier(u);
   ctx.rotate(-u.angle);
   // объём: свет сверху-слева, тень снизу-справа
   const lg = ctx.createLinearGradient(-12, -12, 12, 12);
@@ -193,6 +219,7 @@ function drawDecoy(d) {
   ctx.save(); ctx.translate(d.x, d.y);
   ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(3, 4, 11, 12, 0, 0, Math.PI * 2); ctx.fill();
   ctx.rotate(d.angle);
+  if (SPRITES.clown) { ctx.scale(1.25, 1.25); ctx.drawImage(SPRITES.clown, -SPRITE_SIZE / 2, -SPRITE_SIZE / 2, SPRITE_SIZE, SPRITE_SIZE); ctx.restore(); return; }
   ctx.fillStyle = PAT[d.team]; ctx.beginPath(); ctx.ellipse(-1, 0, 8, 13, 0, 0, Math.PI * 2); ctx.fill();
   ['#e33', '#f80', '#fd0', '#3c3', '#39f', '#93f'].forEach((c, i) => {
     const a = Math.PI * 0.5 + i / 5 * Math.PI;
