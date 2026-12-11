@@ -182,7 +182,7 @@ function refreshLobbyUI() {
   $('coopStart').classList.toggle('hidden', inLobby);
   $('coopLobby').classList.toggle('hidden', !inLobby);
   $('codeLabel').textContent = NET.code;
-  $('netStatus').textContent = NET.status;
+  $('netStatus').textContent = NET.status + (NET.role === 'client' && NET.channels && NET.channels.length ? ` · связь: ${NET.channels.join(', ')}` : '');
   $('playBtn').classList.toggle('hidden', UI.tab !== 'solo');
   $('rangeBtn').classList.toggle('hidden', UI.tab !== 'solo');
   $('startCoopBtn').classList.toggle('hidden', NET.role !== 'host' || UI.tab !== 'coop');

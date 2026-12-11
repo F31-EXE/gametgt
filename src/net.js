@@ -21,7 +21,21 @@ const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PEER_PREFIX = 'tgt-airsoft-';
 
 function makeCode() { let c = ''; for (let i = 0; i < 5; i++) c += CODE_ABC[Math.random() * CODE_ABC.length | 0]; return c; }
-function useLocalNet() { return /[?&]net=local/.test(location.search) || typeof window.Peer !== 'function'; }
+// Каналы знакомства игроков: PeerJS (свой сервер), Nostr (десятки публичных реле),
+// MQTT (публичные брокеры). Хост слушает все сразу, игрок подключается по первому сработавшему.
+const NET_PARAMS = new URLSearchParams(location.search);
+const CH_NAMES = { peerjs: 'PeerJS', nostr: 'Nostr', mqtt: 'MQTT' };
+// публичные TURN-серверы PeerJS — помогают, когда прямое соединение не пробивается (мобильный интернет)
+const TURN = [{ urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }];
+function channelsWanted() {
+  const all = [];
+  if (typeof window.Peer === 'function') all.push('peerjs');
+  if (window.TrysteroNostr) all.push('nostr');
+  if (window.TrysteroMqtt) all.push('mqtt');
+  const only = NET_PARAMS.get('net');   // для отладки: ?net=peerjs | nostr | mqtt
+  return only && CH_NAMES[only] ? all.filter(c => c === only) : all;
+}
+function useLocalNet() { return NET_PARAMS.get('net') === 'local' || !channelsWanted().length; }
 
 // ---------------------------------------------------------------------
 //  Транспорты: одинаковый интерфейс — send(pid, msg), broadcast(msg), close()
@@ -79,7 +93,7 @@ function makePeerTransport(isHost, code, cb) {
   });
   peer.on('error', err => {
     const t = err && err.type;
-    cb.onError(t === 'unavailable-id' ? 'Код занят, попробуйте ещё раз' : t === 'peer-unavailable' ? 'Игра с таким кодом не найдена' : t === 'network' || t === 'server-error' ? 'Нет связи с сервером соединений PeerJS' : 'Ошибка сети: ' + (t || err));
+    cb.onError(t === 'peer-unavailable' ? 'notfound' : t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed' ? 'nonet' : 'PeerJS: ' + (t || err));
   });
   return {
     get id() { return peer.id; },
@@ -95,7 +109,7 @@ function netCallbacks() {
       MY_PID = NET.role === 'host' ? 'host' : id;
       if (NET.role === 'host') {
         NET.players = [{ pid: 'host', name: PROFILE.name || 'Хост', fid: PROFILE.fighter, loadout: myLoadout(PROFILE.fighter), ready: true, host: true }];
-        NET.status = 'Лобби открыто. Отправьте друзьям код или ссылку.' + netModeNote();
+        NET.status = 'Лобби открыто. Отправьте друзьям код или ссылку.' + (useLocalNet() ? '' : ` Игроки подключатся через то, что у них работает: ${channelsWanted().map(k => CH_NAMES[k]).join(', ')}.`) + netModeNote();
         hostBroadcastLobby();
       } else {
         NET.status = 'Подключено. Выберите бойца и нажмите «Готов».';
@@ -106,35 +120,146 @@ function netCallbacks() {
     onJoin: pid => { if (NET.role === 'host') NET.status = 'Подключается игрок…'; refreshLobbyUI(); },
     onLeave: pid => hostPlayerLeft(pid),
     onData: (pid, msg) => (NET.role === 'host' ? hostOnData(pid, msg) : clientOnData(msg)),
-    onError: text => { NET.status = text; refreshLobbyUI(); if (NET.role === 'client' && G && !G.demo) { leaveNet(); quitToMenu(text); } },
+    onError: text => {
+      if (NET.role === 'client' && G && !G.demo) { leaveNet(); quitToMenu(text); return; }
+      if (NET.role === 'client' || (NET.role === 'host' && NET.players.length <= 1)) leaveNet();   // снова показать форму входа
+      NET.status = text; refreshLobbyUI();
+    },
+  };
+}
+
+// Trystero: комната на публичных реле; хост сообщает о себе каждому новому участнику
+function makeTrysteroTransport(kind, isHost, code, cb) {
+  const lib = kind === 'nostr' ? window.TrysteroNostr : window.TrysteroMqtt;
+  const cfg = { appId: 'tgt-airsoft-game' };
+  if (NET_PARAMS.get('turn') !== '0') cfg.turnConfig = TURN;
+  const custom = NET_PARAMS.get(kind + 'Url');           // для отладки: свой брокер / реле
+  if (custom) cfg.relayConfig = { urls: [custom] };
+  let room, hostPeer = null, closed = false;
+  const dummy = { send() {}, broadcast() {}, close() {} };
+  try { room = lib.joinRoom(cfg, 'lobby-' + code); } catch (e) { setTimeout(() => cb.onError('nonet'), 0); return dummy; }
+  const act = room.makeAction('m');
+  const quiet = p => { if (p && p.catch) p.catch(() => {}); };
+  if (room.onError) room.onError(() => {});
+  if (isHost) {
+    room.onPeerJoin(({ peerId }) => quiet(act.send({ __host: 1 }, { target: peerId })));
+    room.onPeerLeave(({ peerId }) => cb.onLeave(peerId));
+    act.onMessage((d, ctx) => { if (d && !d.__host) cb.onData(ctx.peerId, d); });
+    Promise.resolve(room.ready).then(() => { if (!closed) cb.onOpen('host'); }, () => { if (!closed) cb.onError('nonet'); });
+  } else {
+    act.onMessage((d, ctx) => {
+      if (d && d.__host) { if (!hostPeer) { hostPeer = ctx.peerId; cb.onOpen(ctx.peerId); } return; }
+      if (ctx.peerId === hostPeer) cb.onData('host', d);
+    });
+    room.onPeerLeave(({ peerId }) => { if (peerId === hostPeer && !closed) cb.onError('Соединение с хостом потеряно'); });
+  }
+  return {
+    send(pid, data) { const t = isHost ? pid : hostPeer; if (t) quiet(act.send(data, { target: t })); },
+    broadcast(data) { quiet(act.send(data)); },
+    close() { closed = true; try { quiet(room.leave()); } catch (e) { /* уже */ } },
+  };
+}
+function makeChannel(kind, isHost, code, cb) {
+  return kind === 'peerjs' ? makePeerTransport(isHost, code, cb) : makeTrysteroTransport(kind, isHost, code, cb);
+}
+const NO_NET_HINT = 'Проверьте интернет; если не помогает — другая сеть (Wi-Fi вместо мобильного) или VPN.';
+
+// хост: лобби открыто сразу на всех каналах
+function makeMultiHost(code, cb) {
+  const kinds = channelsWanted(), subs = {}, state = {}, route = new Map();
+  const pre = { peerjs: 'p:', nostr: 'n:', mqtt: 'q:' };
+  let opened = false, done = false;
+  const update = () => { NET.channels = kinds.filter(k => state[k] === 'ok').map(k => CH_NAMES[k]); if (typeof refreshLobbyUI === 'function') refreshLobbyUI(); };
+  const check = () => {
+    if (opened || done) return;
+    if (kinds.every(k => state[k] === 'fail')) { done = true; cb.onError('Не удалось открыть лобби: нет связи ни с одним сервером (' + kinds.map(k => CH_NAMES[k]).join(', ') + '). ' + NO_NET_HINT); }
+  };
+  for (const k of kinds) {
+    subs[k] = makeChannel(k, true, code, {
+      onOpen: () => { state[k] = 'ok'; if (!opened) { opened = true; cb.onOpen('host'); } update(); },
+      onJoin: pid => { route.set(pre[k] + pid, k); cb.onJoin(pre[k] + pid); },
+      onLeave: pid => { route.delete(pre[k] + pid); cb.onLeave(pre[k] + pid); },
+      onData: (pid, d) => { route.set(pre[k] + pid, k); cb.onData(pre[k] + pid, d); },
+      onError: () => { if (state[k] !== 'ok') { state[k] = 'fail'; check(); } },
+    });
+  }
+  setTimeout(() => { for (const k of kinds) if (!state[k]) state[k] = 'fail'; check(); }, 15000);
+  return {
+    send(pid, data) { const k = route.get(pid); if (k) subs[k].send(pid.slice(pre[k].length), data); },
+    broadcast(data) { for (const pid of route.keys()) this.send(pid, data); },
+    close() { for (const k in subs) subs[k].close(); },
+  };
+}
+// игрок: пробует все каналы сразу, остаётся на первом, через который ответил хост
+function makeMultiClient(code, cb) {
+  const kinds = channelsWanted(), subs = {}, failed = {};
+  let winner = null, done = false;
+  const giveUp = () => {
+    if (winner || done) return;
+    done = true;
+    for (const k in subs) subs[k].close();
+    const notFound = Object.values(failed).includes('notfound');
+    const allNoNet = kinds.every(k => failed[k] === 'nonet');
+    cb.onError(allNoNet ? `Нет связи с серверами знакомства (${kinds.map(k => CH_NAMES[k]).join(', ')}). ${NO_NET_HINT}`
+      : notFound ? `Игра с кодом ${code} не найдена. Проверьте код и что хост ещё в лобби. Если всё верно — ${NO_NET_HINT}`
+      : `Не удалось подключиться к игре ${code}. Хост должен быть в лобби. ${NO_NET_HINT}`);
+  };
+  for (const k of kinds) {
+    subs[k] = makeChannel(k, false, code, {
+      onOpen: id => {
+        if (winner || done) return;
+        winner = k;
+        for (const o of kinds) if (o !== k) subs[o].close();
+        NET.channels = [CH_NAMES[k]];
+        cb.onOpen(id);
+      },
+      onJoin() {}, onLeave() {},
+      onData: (pid, d) => { if (winner === k) cb.onData(pid, d); },
+      onError: text => {
+        if (winner === k) { cb.onError(text === 'nonet' ? 'Связь с хостом потеряна' : text); return; }
+        if (winner) return;
+        failed[k] = text;
+        if (kinds.every(x => failed[x] === 'nonet')) giveUp();   // каналы «не найдено» ждут остальных
+      },
+    });
+  }
+  setTimeout(giveUp, 20000);
+  return {
+    send(pid, d) { if (winner) subs[winner].send(pid, d); },
+    broadcast() {},
+    close() { done = true; for (const k in subs) subs[k].close(); },
   };
 }
 
 function hostCoop() {
   leaveNet();
   NET.role = 'host'; NET.code = makeCode(); NET.status = 'Создаём лобби…';
-  NET.transport = useLocalNet() ? makeLocalTransport(true, NET.code, netCallbacks()) : makePeerTransport(true, NET.code, netCallbacks());
+  NET.transport = useLocalNet() ? makeLocalTransport(true, NET.code, netCallbacks()) : makeMultiHost(NET.code, netCallbacks());
   refreshLobbyUI();
 }
 function joinCoop(code) {
   leaveNet();
-  NET.role = 'client'; NET.code = code.trim().toUpperCase(); NET.status = 'Подключаемся к ' + NET.code + '…';
-  NET.transport = useLocalNet() ? makeLocalTransport(false, NET.code, netCallbacks()) : makePeerTransport(false, NET.code, netCallbacks());
+  NET.role = 'client'; NET.code = code.trim().toUpperCase();
+  NET.status = 'Подключаемся к ' + NET.code + '… (пробуем ' + (useLocalNet() ? 'вкладки' : channelsWanted().map(k => CH_NAMES[k]).join(', ')) + ', до 20 с)';
+  NET.transport = useLocalNet() ? makeLocalTransport(false, NET.code, netCallbacks()) : makeMultiClient(NET.code, netCallbacks());
   refreshLobbyUI();
 }
 function leaveNet() {
   if (NET.transport) NET.transport.close();
-  NET.transport = null; NET.role = 'solo'; NET.players = []; NET.status = ''; MY_PID = 'local';
+  NET.transport = null; NET.role = 'solo'; NET.players = []; NET.status = ''; NET.channels = null; MY_PID = 'local';
 }
 function netSend(msg) { if (NET.transport) NET.transport.send('host', msg); }
 // подсказка о способе связи для статуса лобби
 function netModeNote() {
-  if (/[?&]net=local/.test(location.search)) return ' (тестовый режим: только вкладки этого браузера)';
-  if (typeof window.Peer !== 'function') return ' (PeerJS не загрузился — работает только между вкладками этого браузера)';
+  if (NET_PARAMS.get('net') === 'local') return ' (тестовый режим: только вкладки этого браузера)';
+  if (!channelsWanted().length) return ' (сетевые библиотеки не загрузились — работает только между вкладками этого браузера)';
   if (location.protocol === 'file:') return ' Игра открыта из файла: ссылка у друзей не откроется, пусть они откроют свою копию игры и введут код.';
   return '';
 }
-function inviteLink() { return location.origin + location.pathname + '?join=' + NET.code + (/[?&]net=local/.test(location.search) ? '&net=local' : ''); }
+function inviteLink() {
+  const keep = ['net', 'nostrUrl', 'mqttUrl', 'turn'].filter(k => NET_PARAMS.get(k)).map(k => `&${k}=${encodeURIComponent(NET_PARAMS.get(k))}`).join('');
+  return location.origin + location.pathname + '?join=' + NET.code + keep;
+}
 
 // ---------------------------------------------------------------------
 //  Хост: лобби
