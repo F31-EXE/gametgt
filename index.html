@@ -69,6 +69,8 @@
   .controls { margin-top:22px; color:var(--muted); font-size:13px; line-height:1.8; }
   kbd { background:#2a3024; border:1px solid #3b4433; border-radius:4px; padding:1px 6px; font-size:12px; color:var(--text); }
   .vol { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px; }
+  .vol select { background:#1b2219; color:#e8eadf; border:1px solid #3a4636; border-radius:6px; padding:4px 6px; font:inherit; }
+  .swatch { width:14px; height:14px; border-radius:50%; border:2px solid #000; box-shadow:0 0 0 1px rgba(255,255,255,.3); }
   .hidden { display:none !important; }
   #menuBtn { position:fixed; left:12px; top:12px; z-index:9; width:44px; height:44px; border-radius:10px; border:2px solid #3b4433; background:rgba(10,12,8,.8); color:#fff; font-size:22px; cursor:pointer; }
   #menuBtn:hover { border-color:var(--tgt); }
@@ -149,6 +151,7 @@
       <button class="btn main hidden" id="startCoopBtn">▶ НАЧАТЬ МАТЧ</button>
       <button class="btn main hidden" id="readyBtn">Готов</button>
       <label class="vol">Громкость <input type="range" id="volume" min="0" max="1" step="0.05"></label>
+      <label class="vol">Прицел <select id="crosshairColor"></select><span id="crosshairSwatch" class="swatch"></span></label>
     </div>
 
     <div class="controls">

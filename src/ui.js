@@ -18,7 +18,7 @@ function teammates() {
   return NET.players.filter(p => p.pid !== MY_PID && (!SETTINGS.versus || (p.team || 0) === myTeam()));
 }
 function takenBy(fid) { const p = teammates().find(p => p.fid === fid); return p ? p.name : null; }
-function classCount(cls) { return teammates().filter(p => cls === 'shield' ? (p.loadout.gear || []).includes('shield') : WEAPONS[p.loadout.weapon] && WEAPONS[p.loadout.weapon].cls === cls).length; }
+function classCount(cls) { return teammates().filter(p => cls === 'shield' ? (p.loadout.gear || []).includes('shield') : primaryClass(p.loadout) === cls).length; }
 function classFull(cls) { return classCount(cls) >= classLimit(SETTINGS.limits, cls); }
 
 function setPick(fid, loadout) {
@@ -44,7 +44,7 @@ function renderPicker() {
   // если боец или класс оружия заняты товарищами — подбираем свободные
   const before = JSON.stringify([UI.fid, UI.loadout]);
   if (takenBy(UI.fid)) { const free = FIGHTER_ORDER.find(f => !takenBy(f)); if (free) { UI.fid = free; UI.loadout = myLoadout(free); } }
-  if (classFull(WEAPONS[UI.loadout.weapon].cls)) {
+  if (primaryClass(UI.loadout) && classFull(primaryClass(UI.loadout))) {
     const free = WEAPON_ORDER.find(w => !classFull(WEAPONS[w].cls));
     if (free) UI.loadout = lo({ weapon: free });
   }
@@ -66,9 +66,9 @@ function renderPicker() {
 
   const wg = $('weaponGrid'); wg.innerHTML = '';
   for (const wid of WEAPON_ORDER) {
-    const w = WEAPONS[wid], full = classFull(w.cls) && UI.loadout.weapon !== wid;
-    wg.appendChild(pickButton(`<span class="cost">${w.cost}</span><span class="r">${WEAPON_CLASSES[w.cls].name}</span><b>${w.name}</b><div class="m">магазин ${w.mag} · дальность ${w.range}</div>${full ? '<span class="tag">лимит команды</span>' : ''}`,
-      wid === UI.loadout.weapon, full || w.cost > SETTINGS.budget, () => setPick(UI.fid, lo({ weapon: wid }))));
+    const w = WEAPONS[wid], sh = hasShield(UI.loadout), full = !sh && classFull(w.cls) && UI.loadout.weapon !== wid;
+    wg.appendChild(pickButton(`<span class="cost">${w.cost}</span><span class="r">${WEAPON_CLASSES[w.cls].name}</span><b>${w.name}</b><div class="m">магазин ${w.mag} · дальность ${w.range}</div>${sh ? '<span class="tag">со щитом — только пистолет</span>' : full ? '<span class="tag">лимит команды</span>' : ''}`,
+      !sh && wid === UI.loadout.weapon, sh || full || w.cost > SETTINGS.budget, () => setPick(UI.fid, lo({ weapon: wid }))));
   }
   const lim = LIMIT_PRESETS[SETTINGS.limits].limits;
   $('limitHint').textContent = Object.keys(lim).length ? 'Лимиты на команду: ' + Object.entries(lim).map(([c, n]) => `${c === 'shield' ? 'щит' : WEAPON_CLASSES[c].name.toLowerCase()} — ${n}`).join(', ') : 'без лимитов';
@@ -82,15 +82,18 @@ function renderPicker() {
   }
   for (const gid of GEAR_ORDER) {
     const g = GEAR[gid], on = (UI.loadout.gear || []).includes(gid), full = gid === 'shield' && classFull('shield') && !on;
+    const over = !on && (gid === 'shield'
+      ? loadoutCost(Object.assign({}, UI.loadout, { gear: [...(UI.loadout.gear || []), 'shield'], secondary: UI.loadout.secondary || 'pm' })) > SETTINGS.budget
+      : g.cost > left);
     sg.appendChild(pickButton(`<span class="cost">${g.cost}</span><span class="r">Снаряжение</span><b>${g.name}</b><div class="m">${g.desc}</div>${full ? '<span class="tag">лимит команды</span>' : ''}`,
-      on, full || (!on && g.cost > left), () => setPick(UI.fid, lo({ gear: on ? UI.loadout.gear.filter(x => x !== gid) : [...(UI.loadout.gear || []), gid], secondary: gid === 'shield' && !on && !UI.loadout.secondary ? 'pm' : UI.loadout.secondary }))));
+      on, full || over, () => setPick(UI.fid, lo({ gear: on ? UI.loadout.gear.filter(x => x !== gid) : [...(UI.loadout.gear || []), gid], secondary: gid === 'shield' && !on && !UI.loadout.secondary ? 'pm' : UI.loadout.secondary }))));
   }
 
   const ug = $('upgradeGrid'); ug.innerHTML = '';
   for (const uid of UPGRADE_ORDER) {
-    const up = UPGRADES[uid], on = UI.loadout.upgrades.includes(uid), fits = upgradeFits(uid, UI.loadout.weapon);
-    ug.appendChild(pickButton(`<span class="cost">${up.cost}</span><b style="font-size:14px">${up.name}</b><div class="m">${fits ? up.desc : 'не подходит к этому оружию'}</div>`,
-      on, !fits || (!on && up.cost > left), () => setPick(UI.fid, lo({ upgrades: on ? UI.loadout.upgrades.filter(x => x !== uid) : [...UI.loadout.upgrades, uid] }))));
+    const sh = hasShield(UI.loadout), up = UPGRADES[uid], on = !sh && UI.loadout.upgrades.includes(uid), fits = upgradeFits(uid, UI.loadout.weapon);
+    ug.appendChild(pickButton(`<span class="cost">${up.cost}</span><b style="font-size:14px">${up.name}</b><div class="m">${sh ? 'со щитом основного оружия нет' : fits ? up.desc : 'не подходит к этому оружию'}</div>`,
+      on, sh || !fits || (!on && up.cost > left), () => setPick(UI.fid, lo({ upgrades: on ? UI.loadout.upgrades.filter(x => x !== uid) : [...UI.loadout.upgrades, uid] }))));
   }
   const bl = $('budgetLabel');
   bl.textContent = SETTINGS.budget >= 99 ? `потрачено ${cost} очков` : `очки снаряжения: ${cost} / ${SETTINGS.budget}`;
@@ -109,8 +112,9 @@ function renderStats() {
     ['Перезарядка', 1 - s.reload / 4.5, s.reload.toFixed(1) + ' с'],
     ['Скорость бойца', s.speed / 195, Math.round(s.speed)],
     ['Обзор', s.view / 1300, Math.round(s.view)],
+    ['Поворот', s.turn / 5.1, Math.round(s.turn * 57.3) + '°/с'],
   ];
-  const extra = [UI.loadout.secondary ? WEAPONS[UI.loadout.secondary].name : null, ...(UI.loadout.gear || []).map(g => GEAR[g].name)].filter(Boolean);
+  const extra = [UI.loadout.secondary && !s.shield ? WEAPONS[UI.loadout.secondary].name : null, ...(UI.loadout.gear || []).map(g => GEAR[g].name)].filter(Boolean);
   $('statsBox').innerHTML = `<b>«${s.callsign}» с ${s.weaponName}</b>${s.silent ? ' <span class="ok">· бесшумно</span>' : ''}${extra.length ? `<div class="m" style="color:var(--muted);font-size:12px;margin:4px 0">+ ${extra.join(', ')}</div>` : ''}` +
     bars.map(([n, v, t]) => `<div class="bar">${n}<i style="--w:${Math.round(clamp(v, 0.04, 1) * 100)}%"></i><span>${t}</span></div>`).join('');
 }
@@ -197,8 +201,8 @@ function refreshLobbyUI() {
     if (SETTINGS.versus) { const h = document.createElement('li'); h.innerHTML = `<b style="color:${TEAM_COLORS[t]}">${t ? 'Синие' : 'Оранжевые'}</b>`; list.appendChild(h); }
     for (const p of NET.players.filter(p => !SETTINGS.versus || (p.team || 0) === t)) {
       const li = document.createElement('li');
-      const f = FIGHTERS[p.fid], w = WEAPONS[p.loadout.weapon];
-      const extra = [...p.loadout.upgrades.map(u => UPGRADES[u].name), p.loadout.secondary ? WEAPONS[p.loadout.secondary].name : null, ...(p.loadout.gear || []).map(g => GEAR[g].name)].filter(Boolean);
+      const sh = hasShield(p.loadout), f = FIGHTERS[p.fid], w = WEAPONS[sh ? p.loadout.secondary || 'pm' : p.loadout.weapon];
+      const extra = [...(sh ? [] : p.loadout.upgrades.map(u => UPGRADES[u].name)), !sh && p.loadout.secondary ? WEAPONS[p.loadout.secondary].name : null, ...(p.loadout.gear || []).map(g => GEAR[g].name)].filter(Boolean);
       li.innerHTML = `<b>${escapeHtml(p.name)}</b>${p.host ? ' <span style="color:var(--tgt)">хост</span>' : ''}${p.pid === MY_PID ? ' (вы)' : ''} — «${f.callsign}», ${w.name}${extra.length ? ' + ' + extra.join(', ') : ''}<span class="rd ${p.ready ? 'ok' : 'bad'}">${p.ready ? 'готов' : 'не готов'}</span>`;
       list.appendChild(li);
     }
@@ -357,6 +361,13 @@ $('again').onclick = () => {
 };
 $('volume').value = PROFILE.volume;
 $('volume').oninput = () => { setVolume(+$('volume').value); saveProfile(); };
+(function crosshairUI() {
+  const sel = $('crosshairColor'), sw = $('crosshairSwatch');
+  for (const [id, name] of CROSSHAIR_COLORS) { const o = document.createElement('option'); o.value = id; o.textContent = name; sel.appendChild(o); }
+  const paint = () => { sw.style.background = crosshairColor(); };
+  sel.value = PROFILE.crosshair; paint();
+  sel.onchange = () => { PROFILE.crosshair = sel.value; paint(); saveProfile(); };
+})();
 $('nameInput').value = PROFILE.name;
 
 buildSettings();

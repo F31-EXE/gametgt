@@ -581,6 +581,7 @@ function drawPost() {
 }
 
 // --- прицел ---
+function crosshairColor() { return (CROSSHAIR_COLORS.find(c => c[0] === PROFILE.crosshair) || CROSSHAIR_COLORS[0])[2]; }
 function drawCrosshair() {
   const P = G.player;
   if (G.demo || P.state !== 'alive') { canvas.style.cursor = G.demo ? 'default' : 'crosshair'; return; }
@@ -590,12 +591,13 @@ function drawCrosshair() {
   const d = Math.hypot(mouse.x - (P.x - cam.x) * ZOOM, mouse.y - (P.y - cam.y) * ZOOM);
   const gap = 5 + d * Math.tan(spread);
   const { x, y } = mouse;
-  ctx.strokeStyle = P.reloadT > 0 ? '#ffd25a' : 'rgba(255,255,255,.9)'; ctx.lineWidth = 2;
-  ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 3;
+  const col = P.reloadT > 0 ? '#ffd25a' : crosshairColor();
   ctx.beginPath();
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * gap, y + dy * gap); ctx.lineTo(x + dx * (gap + 8), y + dy * (gap + 8)); }
-  ctx.stroke();
-  ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, y - 1, 2, 2);
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * gap, y + dy * gap); ctx.lineTo(x + dx * (gap + 9), y + dy * (gap + 9)); }
+  ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.lineWidth = 4.5; ctx.stroke();   // тёмная обводка — видно и на снегу
+  ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,.85)'; ctx.fillRect(x - 2.5, y - 2.5, 5, 5);
+  ctx.fillStyle = col; ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
   if (G.hitMark > 0) {
     ctx.strokeStyle = `rgba(255,90,60,${G.hitMark * 4})`; ctx.lineWidth = 2.5;
     ctx.beginPath(); for (const [dx, dy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) { ctx.moveTo(x + dx * 6, y + dy * 6); ctx.lineTo(x + dx * 13, y + dy * 13); } ctx.stroke();

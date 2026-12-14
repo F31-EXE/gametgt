@@ -109,7 +109,7 @@ const SECONDARY_ORDER = ['pm', 'glock'];
 const GEAR = {
   flash:  { name: 'Свето-шумовая', desc: 'G — ослепляет всех рядом на 1–3 с', cost: 1 },
   smoke:  { name: 'Дымовая граната', desc: 'V — облако дыма на 8 с', cost: 1 },
-  shield: { name: 'Тактический щит', desc: 'Держит шары спереди. Работает с пистолетом в руках', cost: 3 },
+  shield: { name: 'Тактический щит', desc: 'Держит шары спереди. Только с пистолетом, медленный ход и поворот', cost: 3 },
   nvg:    { name: 'ПНВ', desc: 'Ночью видно без фонаря, картинка зелёная', cost: 2 },
 };
 const GEAR_ORDER = ['flash', 'smoke', 'shield', 'nvg'];
@@ -145,9 +145,13 @@ function upgradeFits(upId, weaponId) {
   const up = UPGRADES[upId], w = WEAPONS[weaponId];
   return !!up && !!w && (!up.for || up.for.includes(w.cls));
 }
+// Щит носят только с пистолетом: основного оружия у такого бойца нет
+function hasShield(lo) { return !!lo && (lo.gear || []).includes('shield'); }
+function primaryClass(lo) { return hasShield(lo) || !WEAPONS[lo.weapon] ? null : WEAPONS[lo.weapon].cls; }
 function loadoutCost(lo) {
-  return (WEAPONS[lo.weapon] ? WEAPONS[lo.weapon].cost : 0)
-    + (lo.upgrades || []).reduce((s, u) => s + (UPGRADES[u] ? UPGRADES[u].cost : 0), 0)
+  const sh = hasShield(lo);
+  return (!sh && WEAPONS[lo.weapon] ? WEAPONS[lo.weapon].cost : 0)
+    + (sh ? 0 : (lo.upgrades || []).reduce((s, u) => s + (UPGRADES[u] ? UPGRADES[u].cost : 0), 0))
     + (lo.secondary && WEAPONS[lo.secondary] ? WEAPONS[lo.secondary].cost : 0)
     + (lo.gear || []).reduce((s, g) => s + (GEAR[g] ? GEAR[g].cost : 0), 0);
 }
@@ -160,26 +164,28 @@ function sanitizeLoadout(lo, budget) {
   lo = lo || {};
   const out = { weapon: WEAPONS[lo.weapon] && WEAPONS[lo.weapon].cls !== 'pistol' ? lo.weapon : 'm4', upgrades: [], secondary: null, gear: [] };
   const fits = () => loadoutCost(out) <= budget;
-  for (const u of lo.upgrades || []) {
-    if (!upgradeFits(u, out.weapon) || out.upgrades.includes(u)) continue;
-    out.upgrades.push(u); if (!fits()) out.upgrades.pop();
-  }
   if (SECONDARY_ORDER.includes(lo.secondary)) { out.secondary = lo.secondary; if (!fits()) out.secondary = null; }
   for (const g of lo.gear || []) {
     if (!GEAR[g] || out.gear.includes(g)) continue;
     out.gear.push(g); if (!fits()) out.gear.pop();
   }
-  // щит носят только с пистолетом
+  // щит носят только с пистолетом; тюнинг основного оружия при этом не тратит очки
   if (out.gear.includes('shield') && !out.secondary) out.secondary = 'pm';
+  for (const u of lo.upgrades || []) {
+    if (!upgradeFits(u, out.weapon) || out.upgrades.includes(u)) continue;
+    out.upgrades.push(u); if (!fits()) out.upgrades.pop();
+  }
   return out;
 }
 
 // Итоговые характеристики бойца с оружием и тюнингом; slot 1 — пистолет
 function computeStats(fid, lo, slot = 0) {
-  const f = FIGHTERS[fid], w = WEAPONS[slot === 1 && lo.secondary ? lo.secondary : lo.weapon], ups = new Set(slot === 1 ? [] : lo.upgrades || []);
+  const sh = hasShield(lo);
+  const wid = sh ? (lo.secondary || 'pm') : slot === 1 && lo.secondary ? lo.secondary : lo.weapon;
+  const f = FIGHTERS[fid], w = WEAPONS[wid], ups = new Set(slot === 1 || sh ? [] : lo.upgrades || []);
   const s = Object.assign({}, f, {
-    fid, weaponId: slot === 1 ? lo.secondary : lo.weapon, weaponName: w.name, cls: w.cls, upgrades: [...ups], slot,
-    gear: lo.gear || [], nvg: (lo.gear || []).includes('nvg'), shield: (lo.gear || []).includes('shield') && slot === 1,
+    fid, weaponId: wid, weaponName: w.name, cls: w.cls, upgrades: [...ups], slot,
+    gear: lo.gear || [], nvg: (lo.gear || []).includes('nvg'), shield: sh,
     rof: w.rof, spread: w.spread, bbSpeed: w.bbSpeed, range: w.range, mag: w.mag, reload: w.reload,
     pellets: w.pellets || 1, silent: false,
   });
@@ -194,7 +200,9 @@ function computeStats(fid, lo, slot = 0) {
   if (ups.has('suppressor')) s.silent = true;
   if (ups.has('vest')) s.speed *= 1.06;
   if (f.reloadMul) s.reload *= f.reloadMul;
-  if (s.shield) s.speed *= 0.9;
+  // скорость поворота, рад/с: тяжёлое оружие и особенно щит разворачиваются медленнее
+  s.turn = 4.6 * ({ lmg: 0.75, sniper: 0.8, dmr: 0.85, pistol: 1.1 }[w.cls] || 1);
+  if (s.shield) { s.speed *= 0.72; s.turn = 1.9; }
   if (f.unarmed) { s.mag = 0; s.unarmed = true; }
   s.view = Math.max(s.view, s.range + 60);
   return s;
@@ -243,7 +251,10 @@ const DEFAULT_SETTINGS = { map: 'forest', mode: 'points', versus: 0, fillAI: 1, 
 const SETTINGS = { ...DEFAULT_SETTINGS };
 
 // Личные настройки игрока: позывной в сети, громкость, сохранённое снаряжение бойцов
-const PROFILE = { name: '', volume: 0.7, fighter: 'koyot', loadouts: {}, stats: { fighters: {}, ach: {}, history: [], range: {} } };
+// Цвета прицела: [id, название, цвет]
+const CROSSHAIR_COLORS = [['lime', 'Зелёный', '#4dff6a'], ['red', 'Красный', '#ff3b3b'], ['cyan', 'Голубой', '#3be8ff'],
+  ['magenta', 'Розовый', '#ff4dd8'], ['yellow', 'Жёлтый', '#ffe23b'], ['white', 'Белый', '#ffffff']];
+const PROFILE = { name: '', volume: 0.7, crosshair: 'lime', fighter: 'koyot', loadouts: {}, stats: { fighters: {}, ach: {}, history: [], range: {} } };
 
 // ---------------------------------------------------------------------
 //  Достижения и опыт
@@ -278,6 +289,7 @@ function storageSet(key, v) { try { localStorage.setItem(key, JSON.stringify(v))
   const prof = storageGet('tgt-profile') || {};
   if (typeof prof.name === 'string') PROFILE.name = prof.name.slice(0, 16);
   if (typeof prof.volume === 'number') PROFILE.volume = Math.min(1, Math.max(0, prof.volume));
+  if (CROSSHAIR_COLORS.some(c => c[0] === prof.crosshair)) PROFILE.crosshair = prof.crosshair;
   if (FIGHTERS[prof.fighter]) PROFILE.fighter = prof.fighter;
   if (prof.loadouts && typeof prof.loadouts === 'object') for (const fid in prof.loadouts) if (FIGHTERS[fid]) PROFILE.loadouts[fid] = prof.loadouts[fid];
   if (prof.stats && typeof prof.stats === 'object') {
