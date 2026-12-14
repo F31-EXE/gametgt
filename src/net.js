@@ -282,8 +282,9 @@ function resolvePick(p) {
     const free = FIGHTER_ORDER.find(f => !others.some(x => x.fid === f));
     if (free) { p.fid = free; p.loadout = sanitizeLoadout(defaultLoadout(free), SETTINGS.budget); }
   }
-  const used = cls => others.filter(x => WEAPONS[x.loadout.weapon].cls === cls).length;
-  if (used(WEAPONS[p.loadout.weapon].cls) >= classLimit(SETTINGS.limits, WEAPONS[p.loadout.weapon].cls)) {
+  const used = cls => others.filter(x => primaryClass(x.loadout) === cls).length;
+  const pc = primaryClass(p.loadout);
+  if (pc && used(pc) >= classLimit(SETTINGS.limits, pc)) {
     const w = WEAPON_ORDER.find(id => used(WEAPONS[id].cls) < classLimit(SETTINGS.limits, WEAPONS[id].cls)) || 'm4';
     p.loadout = sanitizeLoadout(Object.assign({}, p.loadout, { weapon: w }), SETTINGS.budget);
   }
@@ -458,7 +459,7 @@ function clientFrame(dt) {
   for (const u of G.units) {
     if (u.tx === undefined) continue;
     if (u === P && P.state === 'alive') {
-      P.angle = Math.atan2(inp.ay - P.y, inp.ax - P.x);
+      turnToward(P, Math.atan2(inp.ay - P.y, inp.ax - P.x), dt);
       const keepV = [P.vx, P.vy];
       moveUnit(P, inp.mx, inp.my, dt);   // локальное предсказание движения
       P.x += (P.tx - P.x) * Math.min(1, dt * 4); P.y += (P.ty - P.y) * Math.min(1, dt * 4);

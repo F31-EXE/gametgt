@@ -21,7 +21,7 @@ function teamName(t) { return G && G.cfg.versus ? ['Оранжевые', 'Син
 
 function makeUnit(team, fid, loadout, name, idx, n, pid) {
   const st0 = computeStats(fid, loadout, 0);
-  const st1 = loadout.secondary ? computeStats(fid, loadout, 1) : null;
+  const st1 = loadout.secondary && !hasShield(loadout) ? computeStats(fid, loadout, 1) : null;
   const sp = SPAWNS[team];
   const gear = loadout.gear || [];
   return {
@@ -45,17 +45,17 @@ function makeUnit(team, fid, loadout, name, idx, n, pid) {
 // Снаряжение для бойца под управлением ИИ: своё по умолчанию, но в рамках лимитов команды
 function autoLoadout(fid, counts, cfg) {
   let lo = defaultLoadout(fid);
-  const cls = WEAPONS[lo.weapon].cls;
-  if ((counts[cls] || 0) >= classLimit(cfg.limits, cls)) {
+  if (lo.gear.includes('shield') && (counts.shield || 0) >= classLimit(cfg.limits, 'shield')) lo.gear = lo.gear.filter(g => g !== 'shield');
+  const cls = primaryClass(lo);
+  if (cls && (counts[cls] || 0) >= classLimit(cfg.limits, cls)) {
     const alt = ['m4', 'ak74', 'hk416', 'aks74u', 'mp5'].find(w => (counts[WEAPONS[w].cls] || 0) < classLimit(cfg.limits, WEAPONS[w].cls)) || 'm4';
     lo = Object.assign({}, lo, { weapon: alt });
   }
-  if (lo.gear.includes('shield') && (counts.shield || 0) >= classLimit(cfg.limits, 'shield')) lo.gear = lo.gear.filter(g => g !== 'shield');
   return sanitizeLoadout(lo, cfg.budget);
 }
 function countLoadout(counts, lo) {
-  const cls = WEAPONS[lo.weapon].cls;
-  counts[cls] = (counts[cls] || 0) + 1;
+  const cls = primaryClass(lo);
+  if (cls) counts[cls] = (counts[cls] || 0) + 1;
   if ((lo.gear || []).includes('shield')) counts.shield = (counts.shield || 0) + 1;
 }
 
@@ -796,7 +796,7 @@ function updateAI(u, dt) {
     const ax = target.x + target.vx * lead * 0.6, ay = target.y + target.vy * lead * 0.6;
     const want = Math.atan2(ay - u.y, ax - u.x);
     const err = (u.suppressT > 0 ? 0.2 : 0.07) * skill.aim * (u.leadT > 0 ? 0.6 : 1);
-    u.angle += angDiff(u.angle, want + Math.sin(performance.now() / 300 + u.bias) * err) * Math.min(1, dt * 8);
+    turnToward(u, want + Math.sin(performance.now() / 300 + u.bias) * err, dt, 8);
     u.strafeT -= dt;
     if (u.strafeT <= 0) { u.strafe = -u.strafe; u.strafeT = rand(0.6, 1.4); }
     if (f.range > 750 || u.camoT > 0) { mx = 0; my = 0; } // снайперы замирают для точного выстрела
@@ -808,7 +808,7 @@ function updateAI(u, dt) {
     u.reactT -= dt;
     if (u.reactT <= 0 && Math.abs(angDiff(u.angle, want)) < 0.25) tryFire(u);
   } else {
-    if (target && busy && !f.unarmed) { u.reactT -= dt; const want = Math.atan2(target.y - u.y, target.x - u.x); u.angle += angDiff(u.angle, want) * Math.min(1, dt * 6); if (u.reactT <= 0 && Math.abs(angDiff(u.angle, want)) < 0.3) tryFire(u); }
+    if (target && busy && !f.unarmed) { u.reactT -= dt; const want = Math.atan2(target.y - u.y, target.x - u.x); turnToward(u, want, dt, 6); if (u.reactT <= 0 && Math.abs(angDiff(u.angle, want)) < 0.3) tryFire(u); }
     // куда смотреть: на шар/звук рядом → на замеченного командой врага → по ходу движения → осматриваемся
     let look = null;
     if (u.alertT > 0) look = u.alertAng;
@@ -817,12 +817,11 @@ function updateAI(u, dt) {
       for (const e of G.visible[u.team]) { const d = dist(u, e); if (d < best) { best = d; look = Math.atan2(e.y - u.y, e.x - u.x); } }
     }
     if (look === null) look = Math.hypot(mx, my) > 1 ? Math.atan2(my, mx) : u.angle + Math.sin(performance.now() / 900 + u.bias) * 0.03;
-    if (!target || !busy) u.angle += angDiff(u.angle, look) * Math.min(1, dt * 6);
+    if (!target || !busy) turnToward(u, look, dt, 6);
     if (u.ammo < f.mag * 0.5) startReload(u);
   }
   if (u.blindT > 0) { mx = Math.cos(u.bias + G.clock0) * 0.3; my = Math.sin(u.bias + G.clock0) * 0.3; }
   // в ближнем бою со щитом берём пистолет, на дистанции — основное
-  if (u.st1 && u.loadout.gear.includes('shield') && u.slot === 0 && target && td < 260) swapWeapon(u);
   aiAbility(u, target, td);
   moveUnit(u, mx, my, dt);
 }
@@ -831,9 +830,16 @@ function updateAI(u, dt) {
 //  Обновление мира
 // ---------------------------------------------------------------------
 // управление человеком: одинаково для игрока на этом компьютере и для игрока по сети
+// Плавный поворот: не быстрее F(u).turn рад/с (k — сглаживание для ИИ)
+function turnToward(u, want, dt, k) {
+  let d = angDiff(u.angle, want);
+  if (k) d *= Math.min(1, dt * k);
+  const m = (F(u).turn || 4.6) * dt;
+  u.angle += Math.max(-m, Math.min(m, d));
+}
 function applyInput(u, dt) {
   const inp = u.input;
-  u.angle = Math.atan2(inp.ay - u.y, inp.ax - u.x);
+  turnToward(u, Math.atan2(inp.ay - u.y, inp.ax - u.x), dt);
   moveUnit(u, inp.mx, inp.my, dt);
   if (inp.swap) swapWeapon(u);
   if (inp.reload) startReload(u);
